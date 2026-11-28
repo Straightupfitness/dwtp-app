@@ -75,6 +75,8 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
   // November 27 (Michael): the script follows his voice (speech recognition in the browser) instead of a fixed speed.
   const [voice, setVoice] = useState(() => saved("dwtp-tp-voice", "1") === "1");
   const [voiceNote, setVoiceNote] = useState("");
+  // November 28: the last words the browser heard, shown while recording, so he can tell whether it hears his mic.
+  const [heardText, setHeardText] = useState("");
   const word = useRef(0); // the script word he has reached
   const sr = useRef<{ stop: () => void; abort: () => void } | null>(null);
   const [pv, setPv] = useState(() => saved("dwtp-tp-prompter") === "1");
@@ -145,15 +147,18 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
     const W = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer };
     const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition!;
     let live = true;
+    // Nothing heard after 8 seconds: usually the Mac's default input isn't his real mic.
+    const silent = setTimeout(() => { if (live && word.current === 0) setVoiceNote("I'm not hearing anything. Speech recognition uses the Mac's default microphone: set your mic in System Settings → Sound → Input."); }, 8000);
     const start = () => {
       const r = new Ctor();
       r.lang = "en-US"; r.continuous = true; r.interimResults = true;
       r.onresult = (e) => {
         let said = "";
         for (let k = Math.max(0, e.results.length - 3); k < e.results.length; k++) said += " " + e.results[k][0].transcript;
+        setHeardText(said.trim().split(/\s+/).slice(-6).join(" "));
         const heard = said.split(/\s+/).map(norm).filter(Boolean).slice(-5);
         const next = matchAt(scriptWords, heard, word.current);
-        if (next > word.current) word.current = next;
+        if (next > word.current) { word.current = next; setVoiceNote((n) => (n.startsWith("I'm not hearing") ? "" : n)); }
       };
       r.onerror = (ev) => { if (ev.error === "not-allowed" || ev.error === "service-not-allowed") { setVoiceNote("The browser won't let the app listen. The script scrolls at your set speed instead."); live = false; } };
       r.onend = () => { if (live) { try { start(); } catch { /* ignore */ } } };
@@ -161,7 +166,7 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
       sr.current = r;
     };
     start();
-    return () => { live = false; try { sr.current?.abort(); } catch { /* ignore */ } sr.current = null; };
+    return () => { live = false; clearTimeout(silent); try { sr.current?.abort(); } catch { /* ignore */ } sr.current = null; };
   }, [mode, following, scriptWords]);
 
   // Scroll the script while recording: to the word he's on (voice), or at his set speaking speed.
@@ -199,7 +204,7 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
     if (!st) return;
     const type = MP4.find((t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t));
     if (!type) { setErr("This browser can't record MP4. Use the latest Chrome or Safari."); return; }
-    pos.current = 0; word.current = 0; setVoiceNote(""); if (box.current) box.current.scrollTop = 0;
+    pos.current = 0; word.current = 0; setVoiceNote(""); setHeardText(""); if (box.current) box.current.scrollTop = 0;
     setErr(""); setNote(""); setPaused(false); setSecs(0); setCount(3); setMode("countdown");
     let n = 3;
     const t = setInterval(() => {
@@ -337,6 +342,7 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
     {mode === "recording" && <>
       <button type="button" onClick={() => setPaused((p) => !p)} className={`${pv ? "min-h-10" : "min-h-12"} rounded-full border border-white/30 px-6`}>{paused ? "▶ Resume scroll" : "⏸ Pause scroll"}</button>
       <button type="button" onClick={stopRec} className={`${pv ? "min-h-10" : "min-h-12"} rounded-full bg-white px-7 font-bold text-black`}>■ Stop</button>
+      {following && <span className="max-w-[40vw] truncate text-[12px] text-white/50">Hearing: {heardText || "…"}</span>}
     </>}
     {reviewing && <>
       <button type="button" disabled={mode === "uploading"} onClick={upload} className={`${pv ? "min-h-10" : "min-h-12"} rounded-full bg-[#f5a623] px-7 text-[16px] font-bold text-black disabled:opacity-60`}>{mode === "uploading" ? "Uploading…" : `⬆ Upload as ${code}${done.has(code) ? " (replaces it)" : ""}`}</button>
