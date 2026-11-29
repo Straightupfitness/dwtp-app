@@ -7,7 +7,7 @@ import type { CalEvent, PlanItem } from "./items";
 
 type Expense = { id: string; name: string; category: "business" | "personal"; amount: number; frequency: "weekly" | "biweekly" | "monthly" | "yearly"; canceling: boolean; notes: string | null; position: number; draw_day?: number | null };
 type Slot = { id: string; name: string; rent: number; plan_2027: number | null; plan_note: string | null; position: number };
-type Client = { id: string; slot_id: string | null; name: string; monthly: number; paid_amount: number | null; paid_weeks: number | null; expires_on: string | null; renewal_offer: number | null; notes: string | null; position: number; started_on?: string | null; created_at?: string };
+type Client = { id: string; slot_id: string | null; name: string; monthly: number; paid_amount: number | null; paid_weeks: number | null; expires_on: string | null; renewal_offer: number | null; notes: string | null; position: number; started_on?: string | null; created_at?: string; pay_day?: number | null };
 type Payment = { id: string; client_id: string | null; name: string; amount: number; paid_on: string; notes: string | null };
 export type Data = { expenses: Expense[]; slots: Slot[]; clients: Client[]; payments: Payment[]; leads: (string | null)[]; today: string; items: PlanItem[]; planReady: boolean; events: CalEvent[] };
 
@@ -39,6 +39,13 @@ export default function KpiView({ d }: { d: Data }) {
   const [pending, start] = useTransition();
   const plan = usePlan(d.items);
   const [expSort, setExpSort] = useState<{ by: "cost" | "az" | "day"; dir: 1 | -1 }>({ by: "cost", dir: 1 });
+  // November 29 (Michael): sort clients by name, payment date (day of the month) or amount. Tap again to flip.
+  type CSort = { by: "az" | "day" | "amount" | "start"; dir: 1 | -1 };
+  const [inSort, setInSort] = useState<CSort>({ by: "amount", dir: 1 });
+  const [onSort, setOnSort] = useState<CSort>({ by: "start", dir: 1 });
+  const flip = (set: (f: (c: CSort) => CSort) => void, by: CSort["by"]) => set((cur) => ({ by, dir: cur.by === by ? (cur.dir === 1 ? -1 : 1) : 1 }));
+  const arrow = (cur: CSort, by: CSort["by"]) => (cur.by === by ? (cur.dir === 1 ? " ▲" : " ▼") : " ↕");
+  const payDay = (c: Client) => (c.pay_day ? `the ${ordinal(c.pay_day)}` : "");
   const planReady = d.planReady;
 
   // November 19: drag a client to another time slot. Shown right away; saved in the background.
@@ -59,7 +66,7 @@ export default function KpiView({ d }: { d: Data }) {
     const sum = (xs: Expense[]) => Math.round(xs.reduce((a, e) => a + perMonth(e), 0) * 100) / 100;
     // In person: every time slot that isn't "Online".
     const inSlots = d.slots.filter((s) => !isOnline(s)).map((s) => {
-      const list = clients.filter((c) => c.slot_id === s.id).sort((a, b) => n(b.monthly) - n(a.monthly) || a.name.localeCompare(b.name));
+      const list = clients.filter((c) => c.slot_id === s.id).sort((a, b) => (inSort.by === "az" ? a.name.localeCompare(b.name) : inSort.by === "day" ? (a.pay_day ?? 99) - (b.pay_day ?? 99) : n(b.monthly) - n(a.monthly)) * inSort.dir || a.name.localeCompare(b.name));
       const income = list.reduce((a, c) => a + n(c.monthly), 0);
       return { s, list, income, paying: list.filter((c) => n(c.monthly) > 0).length, profit: income - n(s.rent) };
     });
@@ -75,7 +82,8 @@ export default function KpiView({ d }: { d: Data }) {
       const months = c.paid_weeks ? c.paid_weeks / (52 / 12) : start && c.expires_on ? Math.max(1, monthsBetween(start, c.expires_on)) : null;
       const spread = running && months ? n(c.paid_amount) / months : 0;
       return { c, start, running, months, perMonth: n(c.monthly) + spread };
-    }).sort((a, b) => (b.start ?? "").localeCompare(a.start ?? ""));
+    }).sort((a, b) => (onSort.by === "az" ? a.c.name.localeCompare(b.c.name) : onSort.by === "day" ? (a.c.pay_day ?? 99) - (b.c.pay_day ?? 99)
+      : onSort.by === "amount" ? b.perMonth - a.perMonth : (b.start ?? "").localeCompare(a.start ?? "")) * onSort.dir || a.c.name.localeCompare(b.c.name));
     const onIncome = onList.reduce((a, x) => a + x.perMonth, 0);
     const onMonthly = onList.filter((x) => n(x.c.monthly) > 0).length, onFull = onList.filter((x) => !n(x.c.monthly) && x.running).length;
     const loose = clients.filter((c) => !c.slot_id || !slotOf.has(c.slot_id));
@@ -87,7 +95,7 @@ export default function KpiView({ d }: { d: Data }) {
       onList, onIncome, onMonthly, onFull, onFree: onList.length - onMonthly - onFull, onAvg: onMonthly + onFull ? onIncome / (onMonthly + onFull) : 0,
       loose, biz, per, bizNow, perNow, bizAfter, perAfter, net, netAfter, canceling: d.expenses.filter((e) => e.canceling),
     };
-  }, [d, clients]);
+  }, [d, clients, inSort, onSort]);
 
   // ── Editing ─────────────────────────────────────────────
   const slotOptions: [string, string][] = [["", "No time slot"], ...d.slots.map((s) => [s.id, s.name] as [string, string])];
@@ -112,6 +120,7 @@ export default function KpiView({ d }: { d: Data }) {
       { k: "name", label: "Name", kind: "text", wide: true },
       { k: "slot_id", label: "Time slot", kind: "select", options: slotOptions },
       { k: "monthly", label: "Pays per month ($)", kind: "num" },
+      { k: "pay_day", label: "Payment goes through on (day of the month, 1–31)", kind: "num" },
       { k: "paid_amount", label: "Paid in full ($)", kind: "num" },
       { k: "paid_weeks", label: "…for how many weeks", kind: "num" },
       { k: "started_on", label: "Signed up on", kind: "date" },
@@ -142,6 +151,12 @@ export default function KpiView({ d }: { d: Data }) {
       <Summary label="In-person training income / mo" icon="inperson" big={money(k.inIncome)}
         stats={[`${k.inList.length} clients`, `${money(k.inIncome - k.rent)} profit`, `${money(Math.round(k.inAvg))} profit per client`]}>
         <p className="text-[12px] text-dim">Drag a name to another time slot (on a phone, use the dots). Tap a time slot to see its clients. Tap a name to edit it, or Edit to change the slot&apos;s rent.</p>
+        <div className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-dim">
+          <span className="mr-1">Sort:</span>
+          {([["az", "Name"], ["day", "Payment date"], ["amount", "Amount"]] as const).map(([v, l]) => (
+            <button key={v} type="button" onClick={() => flip(setInSort, v)} className={`min-h-8 rounded-full border px-2.5 uppercase ${inSort.by === v ? "border-accent text-accent" : "border-border hover:text-text"}`}>{l}{arrow(inSort, v)}</button>
+          ))}
+        </div>
         <div className="space-y-2.5">
           {k.inSlots.map(({ s, list, income, paying, profit }) => (
             <div key={s.id} data-drop={s.id} className={`overflow-hidden rounded-xl border transition ${dnd.over === s.id ? "border-accent ring-2 ring-accent" : "border-border"}`}>
@@ -163,6 +178,7 @@ export default function KpiView({ d }: { d: Data }) {
                         )}
                         {c.notes && <span className="block truncate text-[11px] text-dim">{c.notes}</span>}</span>
                       <span className={`shrink-0 text-[13px] tabular-nums ${n(c.monthly) ? "font-semibold" : "text-dim"}`}>{n(c.monthly) ? `${money(n(c.monthly))}/mo` : n(c.paid_amount) ? "$0/mo" : "free"}</span>
+                      <span className="w-16 shrink-0 text-right text-[12px] text-[#cfcfcf]">{payDay(c) || <span className="text-dim">—</span>}</span>
                     </button>
                   </li>
                 ))}
@@ -191,7 +207,9 @@ export default function KpiView({ d }: { d: Data }) {
         <p className="text-[12px] text-dim">{k.onMonthly} paying monthly · {k.onFull} paid in full (spread over the months she paid for){k.onFree ? ` · ${k.onFree} free or expired` : ""}</p>
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full text-left text-[13px]">
-            <thead className="bg-[#151515] text-[11px] uppercase tracking-wide text-dim"><tr><th className="p-2">Client</th><th className="p-2">Signed up</th><th className="p-2">Expires</th><th className="p-2 text-right">Paid</th><th className="p-2">For</th><th className="p-2 text-right">Per month</th></tr></thead>
+            <thead className="bg-[#151515] text-[11px] uppercase tracking-wide text-dim"><tr>{([["az", "Client", ""], ["start", "Signed up", ""], [null, "Expires", ""], [null, "Paid", "text-right"], [null, "For", ""], ["amount", "Per month", "text-right"], ["day", "Payment date", "text-right"]] as const).map(([v, l, cls]) => (
+              <th key={l} className={`p-2 ${cls}`}>{v ? <button type="button" onClick={() => flip(setOnSort, v)} className={`uppercase hover:text-accent ${onSort.by === v ? "text-accent" : ""}`}>{l}{arrow(onSort, v)}</button> : l}</th>
+            ))}</tr></thead>
             <tbody className="divide-y divide-border tabular-nums">
               {k.onList.map(({ c, start, running, perMonth: pm }) => (
                 <tr key={c.id} onClick={() => open("kpi_clients", "Edit client", c)} className="cursor-pointer hover:bg-[#161616]">
@@ -201,6 +219,7 @@ export default function KpiView({ d }: { d: Data }) {
                   <td className="p-2 text-right">{c.paid_amount ? money(n(c.paid_amount)) : n(c.monthly) ? `${money(n(c.monthly))}/mo` : "free"}</td>
                   <td className="whitespace-nowrap p-2 text-dim">{c.paid_weeks ? `${c.paid_weeks} weeks` : "—"}</td>
                   <td className={`p-2 text-right ${running || n(c.monthly) ? "font-semibold" : "text-dim"}`}>{pm ? money(Math.round(pm)) : "—"}</td>
+                  <td className="whitespace-nowrap p-2 text-right text-[#cfcfcf]">{payDay(c) || <span className="text-dim">—</span>}</td>
                 </tr>
               ))}
             </tbody>
