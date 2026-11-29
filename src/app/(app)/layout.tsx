@@ -42,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       )}
       <TopBar coach={coach} unread={count ?? 0} alerts={alerts ?? 0} name={me?.full_name ?? null} avatarPath={me?.avatar_path ?? null} />
       {/* November 1: Michael's screens use the full width on a computer. */}
-      <main className={`mx-auto px-4 pb-28 pt-4 ${coach ? "max-w-md md:max-w-[1400px] md:px-8" : "max-w-md"}`}>
+      <main className={`mx-auto px-4 pb-28 pt-4 ${coach ? "max-w-md md:max-w-none md:px-6" : "max-w-md"}`}>
         {/* November 15: a removed client can't use the app; she sees this instead. */}
         {!coach && !viewing && me?.status === "cancelled" ? (
           <div className="mt-16 space-y-3 text-center">

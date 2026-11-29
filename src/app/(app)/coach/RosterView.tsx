@@ -29,7 +29,7 @@ const contact = (iso: string | null) => {
   return { top: day === today ? "Today" : day === y ? "Yesterday" : when(iso), sub: day === today || day === y ? at(iso) : `${days}d ago` };
 };
 // November 2: name · last in app · weight · steps · calories (7 days each) · last check-in · alerts.
-const COLS = "md:grid-cols-[24px_minmax(150px,1.1fr)_minmax(118px,0.75fr)_minmax(56px,0.35fr)_minmax(190px,1.2fr)_minmax(190px,1.2fr)_minmax(235px,1.45fr)_minmax(115px,0.75fr)_minmax(92px,0.6fr)_minmax(92px,0.6fr)_minmax(150px,1fr)]";
+const COLS = "md:grid-cols-[24px_minmax(140px,1.1fr)_minmax(100px,0.75fr)_minmax(52px,0.35fr)_minmax(168px,1.2fr)_minmax(168px,1.2fr)_minmax(212px,1.45fr)_minmax(104px,0.75fr)_minmax(84px,0.6fr)_minmax(84px,0.6fr)_minmax(118px,1fr)]";
 const MID: string[] = ["goal", "weighins", "steps", "kcalAvg", "checkin", "heard", "reached"]; // centered, with a divider (November 3)
 const letter = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "narrow", timeZone: "UTC" });
 // November 10: whole numbers only (8k, not 8.4k), so each day has room to breathe.
