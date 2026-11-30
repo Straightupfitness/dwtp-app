@@ -274,7 +274,7 @@ type GridRow = { c: Client; start: string | null; perMonth: number };
 const planOf = (c: Client) => (n(c.monthly) > 0 ? "monthly" : n(c.paid_amount) > 0 ? "full" : "free");
 const PLAN_ORDER = { monthly: 0, full: 1, free: 2 } as const;
 // One template for every client row and its titles, so each column lines up under its title (and across time slots).
-const GRID = "grid grid-cols-[14px_minmax(150px,1.4fr)_96px_92px_84px_72px_100px_118px_minmax(110px,1fr)] items-center gap-x-3 px-2 min-w-[960px]";
+const GRID = "grid grid-cols-[14px_minmax(150px,1.4fr)_150px_92px_84px_72px_100px_118px_minmax(110px,1fr)] items-center gap-x-3 px-2 min-w-[1010px]";
 const COLS_C: [SortBy | null, string, string][] = [
   [null, "", ""], ["az", "Client", ""], ["plan", "Plan", ""], ["amount", "Amount", "text-right"], ["pm", "Per month", "text-right"],
   ["day", "Pays on", "text-right"], ["start", "Signed up", ""], ["expires", "Expires", ""], [null, "Notes", ""],
@@ -316,7 +316,7 @@ function ClientGrid({ rows, sort, onSort, onOpen, today, empty, rowProps }: {
           <div key={c.id} {...(rowProps?.(c) ?? {})} onClick={() => onOpen(c)} className={`${GRID} min-h-9 cursor-pointer border-b border-border/50 py-1 text-[13px] tabular-nums last:border-0 hover:bg-[#161616]`}>
             {rowProps ? <Grip /> : <span />}
             <span className="truncate text-[14px]">{c.name}</span>
-            <span className={plan === "monthly" ? "" : plan === "full" ? "text-[#9fd8ff]" : "text-dim"}>{plan === "monthly" ? "Monthly" : plan === "full" ? `Paid in full${c.paid_weeks ? ` · ${c.paid_weeks} wk` : ""}` : "Free"}</span>
+            <span className={`whitespace-nowrap ${plan === "monthly" ? "" : plan === "full" ? "text-[#9fd8ff]" : "text-dim"}`}>{plan === "monthly" ? "Monthly" : plan === "full" ? `Paid in full${c.paid_weeks ? ` · ${c.paid_weeks} wk` : ""}` : "Free"}</span>
             <span className="text-right font-semibold">{plan === "monthly" ? `${money(n(c.monthly))}/mo` : plan === "full" ? money(n(c.paid_amount)) : dash}</span>
             <span className={`text-right ${r.perMonth ? "" : "text-dim"}`}>{r.perMonth ? money(Math.round(r.perMonth)) : "$0"}</span>
             <span className="text-right text-[#cfcfcf]">{c.pay_day ? `the ${ordinal(c.pay_day)}` : dash}</span>
