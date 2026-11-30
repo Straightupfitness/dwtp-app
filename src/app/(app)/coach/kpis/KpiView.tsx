@@ -41,12 +41,9 @@ export default function KpiView({ d }: { d: Data }) {
   const plan = usePlan(d.items);
   const [expSort, setExpSort] = useState<{ by: "cost" | "az" | "day"; dir: 1 | -1 }>({ by: "cost", dir: 1 });
   // November 29 (Michael): sort clients by name, payment date (day of the month) or amount. Tap again to flip.
-  type CSort = { by: "az" | "day" | "amount" | "start"; dir: 1 | -1 };
-  const [inSort, setInSort] = useState<CSort>({ by: "amount", dir: 1 });
-  const [onSort, setOnSort] = useState<CSort>({ by: "start", dir: 1 });
-  const flip = (set: (f: (c: CSort) => CSort) => void, by: CSort["by"]) => set((cur) => ({ by, dir: cur.by === by ? (cur.dir === 1 ? -1 : 1) : 1 }));
-  const arrow = (cur: CSort, by: CSort["by"]) => (cur.by === by ? (cur.dir === 1 ? " ▲" : " ▼") : " ↕");
-  const payDay = (c: Client) => (c.pay_day ? `the ${ordinal(c.pay_day)}` : "");
+  // November 29 (Michael): both client lists share the same columns; tap a column title to sort (tap again to flip).
+  const [cSort, setCSort] = useState<{ by: SortBy; dir: 1 | -1 }>({ by: "amount", dir: 1 });
+  const sortBy = (by: SortBy) => setCSort((cur) => ({ by, dir: cur.by === by ? (cur.dir === 1 ? -1 : 1) : 1 }));
   const planReady = d.planReady;
 
   // November 19: drag a client to another time slot. Shown right away; saved in the background.
@@ -67,7 +64,7 @@ export default function KpiView({ d }: { d: Data }) {
     const sum = (xs: Expense[]) => Math.round(xs.reduce((a, e) => a + perMonth(e), 0) * 100) / 100;
     // In person: every time slot that isn't "Online".
     const inSlots = d.slots.filter((s) => !isOnline(s)).map((s) => {
-      const list = clients.filter((c) => c.slot_id === s.id).sort((a, b) => (inSort.by === "az" ? a.name.localeCompare(b.name) : inSort.by === "day" ? (a.pay_day ?? 99) - (b.pay_day ?? 99) : n(b.monthly) - n(a.monthly)) * inSort.dir || a.name.localeCompare(b.name));
+      const list = clients.filter((c) => c.slot_id === s.id);
       const income = list.reduce((a, c) => a + n(c.monthly), 0);
       return { s, list, income, paying: list.filter((c) => n(c.monthly) > 0).length, profit: income - n(s.rent) };
     });
@@ -83,8 +80,7 @@ export default function KpiView({ d }: { d: Data }) {
       const months = c.paid_weeks ? c.paid_weeks / (52 / 12) : start && c.expires_on ? Math.max(1, monthsBetween(start, c.expires_on)) : null;
       const spread = running && months ? n(c.paid_amount) / months : 0;
       return { c, start, running, months, perMonth: n(c.monthly) + spread };
-    }).sort((a, b) => (onSort.by === "az" ? a.c.name.localeCompare(b.c.name) : onSort.by === "day" ? (a.c.pay_day ?? 99) - (b.c.pay_day ?? 99)
-      : onSort.by === "amount" ? b.perMonth - a.perMonth : (b.start ?? "").localeCompare(a.start ?? "")) * onSort.dir || a.c.name.localeCompare(b.c.name));
+    });
     const onIncome = onList.reduce((a, x) => a + x.perMonth, 0);
     const onMonthly = onList.filter((x) => n(x.c.monthly) > 0).length, onFull = onList.filter((x) => !n(x.c.monthly) && x.running).length;
     const loose = clients.filter((c) => !c.slot_id || !slotOf.has(c.slot_id));
@@ -96,7 +92,7 @@ export default function KpiView({ d }: { d: Data }) {
       onList, onIncome, onMonthly, onFull, onFree: onList.length - onMonthly - onFull, onAvg: onMonthly + onFull ? onIncome / (onMonthly + onFull) : 0,
       loose, biz, per, bizNow, perNow, bizAfter, perAfter, net, netAfter, canceling: d.expenses.filter((e) => e.canceling),
     };
-  }, [d, clients, inSort, onSort]);
+  }, [d, clients]);
 
   // ── Editing ─────────────────────────────────────────────
   const slotOptions: [string, string][] = [["", "No time slot"], ...d.slots.map((s) => [s.id, s.name] as [string, string])];
@@ -152,12 +148,6 @@ export default function KpiView({ d }: { d: Data }) {
       <Summary label="In-person training income / mo" icon="inperson" big={money(k.inIncome)}
         stats={[`${k.inList.length} clients`, `${money(k.inIncome - k.rent)} profit`, `${money(Math.round(k.inAvg))} profit per client`]}>
         <p className="text-[12px] text-dim">Drag a name to another time slot (on a phone, use the dots). Tap a time slot to see its clients. Tap a name to edit it, or Edit to change the slot&apos;s rent.</p>
-        <div className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-dim">
-          <span className="mr-1">Sort:</span>
-          {([["az", "Name"], ["day", "Payment date"], ["amount", "Amount"]] as const).map(([v, l]) => (
-            <button key={v} type="button" onClick={() => flip(setInSort, v)} className={`min-h-8 rounded-full border px-2.5 uppercase ${inSort.by === v ? "border-accent text-accent" : "border-border hover:text-text"}`}>{l}{arrow(inSort, v)}</button>
-          ))}
-        </div>
         <div className="space-y-2.5">
           {k.inSlots.map(({ s, list, income, paying, profit }) => (
             <div key={s.id} data-drop={s.id} className={`overflow-hidden rounded-xl border transition ${dnd.over === s.id ? "border-accent ring-2 ring-accent" : "border-border"}`}>
@@ -168,23 +158,8 @@ export default function KpiView({ d }: { d: Data }) {
                   <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); open("kpi_slots", "Edit time slot", s); }} className="min-h-7 rounded-md border border-border px-2 text-[11px] text-dim hover:text-accent">Edit</button></span>
                 <span className="text-right text-dim">{money(income)} income · {n(s.rent) ? `${money(n(s.rent))} rent` : "no rent"} · <b className="text-text">{money(profit)}</b> profit<span className="block text-[11px]">{list.length} client{list.length === 1 ? "" : "s"} · {paying} paying{s.plan_2027 != null ? ` · 2027 plan ${money(n(s.plan_2027))}` : ""}</span></span>
               </summary>
-              <ul className="divide-y divide-border/50">
-                {list.map((c) => (
-                  <li key={c.id} {...dnd.bind(c.id, c.name)} className="flex items-center gap-2 px-2 leading-tight hover:bg-[#161616]">
-                    <Grip />
-                    <button type="button" onClick={() => open("kpi_clients", "Edit client", c)} className="flex min-h-7 min-w-0 flex-1 items-center justify-between gap-2 py-0.5 text-left">
-                      <span className="min-w-0 truncate text-[14px]">{c.name}
-                        {!n(c.monthly) && n(c.paid_amount) > 0 && (
-                          <span className="block truncate text-[12px] text-[#cfcfcf]">Paid in full: {money(n(c.paid_amount))}{startOf(c) ? ` · signed up ${dateNice(startOf(c)!)}` : ""}{c.expires_on ? ` · ${c.expires_on < d.today ? "expired" : "expires"} ${dateNice(c.expires_on)}` : ""}</span>
-                        )}
-                        {c.notes && <span className="block truncate text-[11px] text-dim">{c.notes}</span>}</span>
-                      <span className={`shrink-0 text-[13px] tabular-nums ${n(c.monthly) ? "font-semibold" : "text-dim"}`}>{n(c.monthly) ? `${money(n(c.monthly))}/mo` : n(c.paid_amount) ? "$0/mo" : "free"}</span>
-                      <span className="w-16 shrink-0 text-right text-[12px] text-[#cfcfcf]">{payDay(c) || <span className="text-dim">—</span>}</span>
-                    </button>
-                  </li>
-                ))}
-                {!list.length && <li className="px-3 py-2 text-[12px] text-dim">Nobody yet. Drag someone here.</li>}
-              </ul>
+              <ClientGrid sort={cSort} onSort={sortBy} today={d.today} empty="Nobody yet. Drag someone here."
+                rows={list.map((c) => ({ c, start: startOf(c), perMonth: n(c.monthly) }))} rowProps={(c) => dnd.bind(c.id, c.name)} onOpen={(c) => open("kpi_clients", "Edit client", c)} />
               <div className="px-3 py-2"><button type="button" onClick={() => open("kpi_clients", `Add a client to ${s.name}`, undefined, { slot_id: s.id })} className={add}>+ Client</button></div>
               </details>
             </div>
@@ -206,25 +181,8 @@ export default function KpiView({ d }: { d: Data }) {
       <Summary label="Online training income / mo" icon="online" big={money(Math.round(k.onIncome))}
         stats={[`${k.onList.length} clients`, `${money(Math.round(k.onAvg))} average profit per client`]}>
         <p className="text-[12px] text-dim">{k.onMonthly} paying monthly · {k.onFull} paid in full (spread over the months she paid for){k.onFree ? ` · ${k.onFree} free or expired` : ""}</p>
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-left text-[13px]">
-            <thead className="bg-[#151515] text-[11px] uppercase tracking-wide text-dim"><tr>{([["az", "Client", ""], ["start", "Signed up", ""], [null, "Expires", ""], [null, "Paid", "text-right"], [null, "For", ""], ["amount", "Per month", "text-right"], ["day", "Payment date", "text-right"]] as const).map(([v, l, cls]) => (
-              <th key={l} className={`p-2 ${cls}`}>{v ? <button type="button" onClick={() => flip(setOnSort, v)} className={`uppercase hover:text-accent ${onSort.by === v ? "text-accent" : ""}`}>{l}{arrow(onSort, v)}</button> : l}</th>
-            ))}</tr></thead>
-            <tbody className="divide-y divide-border tabular-nums">
-              {k.onList.map(({ c, start, running, perMonth: pm }) => (
-                <tr key={c.id} onClick={() => open("kpi_clients", "Edit client", c)} className="cursor-pointer hover:bg-[#161616]">
-                  <td className="p-2 font-semibold">{c.name}</td>
-                  <td className="whitespace-nowrap p-2 text-dim">{start ? dateNice(start) : "—"}</td>
-                  <td className={`whitespace-nowrap p-2 ${c.expires_on && c.expires_on < d.today ? "text-[#ff8a8a]" : ""}`}>{c.expires_on ? `${dateNice(c.expires_on)}${c.expires_on < d.today ? " (expired)" : ""}` : n(c.monthly) ? "monthly" : "—"}</td>
-                  <td className="p-2 text-right">{c.paid_amount ? money(n(c.paid_amount)) : n(c.monthly) ? `${money(n(c.monthly))}/mo` : "free"}</td>
-                  <td className="whitespace-nowrap p-2 text-dim">{c.paid_weeks ? `${c.paid_weeks} weeks` : "—"}</td>
-                  <td className={`p-2 text-right ${running || n(c.monthly) ? "font-semibold" : "text-dim"}`}>{pm ? money(Math.round(pm)) : "—"}</td>
-                  <td className="whitespace-nowrap p-2 text-right text-[#cfcfcf]">{payDay(c) || <span className="text-dim">—</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="overflow-hidden rounded-xl border border-border">
+          <ClientGrid sort={cSort} onSort={sortBy} today={d.today} rows={k.onList} onOpen={(c) => open("kpi_clients", "Edit client", c)} />
         </div>
         <button type="button" onClick={() => open("kpi_clients", "Add an online client", undefined, { slot_id: d.slots.find(isOnline)?.id ?? "", started_on: d.today })} className={add}>+ Online client</button>
       </Summary>
@@ -307,6 +265,68 @@ export default function KpiView({ d }: { d: Data }) {
           </form>
         </div>
       )}
+    </div>
+  );
+}
+
+type SortBy = "az" | "plan" | "amount" | "pm" | "day" | "start" | "expires";
+type GridRow = { c: Client; start: string | null; perMonth: number };
+const planOf = (c: Client) => (n(c.monthly) > 0 ? "monthly" : n(c.paid_amount) > 0 ? "full" : "free");
+const PLAN_ORDER = { monthly: 0, full: 1, free: 2 } as const;
+// One template for every client row and its titles, so each column lines up under its title (and across time slots).
+const GRID = "grid grid-cols-[14px_minmax(150px,1.4fr)_96px_92px_84px_72px_100px_118px_minmax(110px,1fr)] items-center gap-x-3 px-2 min-w-[960px]";
+const COLS_C: [SortBy | null, string, string][] = [
+  [null, "", ""], ["az", "Client", ""], ["plan", "Plan", ""], ["amount", "Amount", "text-right"], ["pm", "Per month", "text-right"],
+  ["day", "Pays on", "text-right"], ["start", "Signed up", ""], ["expires", "Expires", ""], [null, "Notes", ""],
+];
+
+/**
+ * November 29 (Michael): clients as a real table. Every column sits right under its title, the same in every time
+ * slot and in Online: Client · Plan (monthly / paid in full / free) · Amount · Per month · Pays on · Signed up ·
+ * Expires · Notes, all on one line. Tap a title to sort.
+ */
+function ClientGrid({ rows, sort, onSort, onOpen, today, empty, rowProps }: {
+  rows: GridRow[]; sort: { by: SortBy; dir: 1 | -1 }; onSort: (by: SortBy) => void; onOpen: (c: Client) => void; today: string;
+  empty?: string; rowProps?: (c: Client) => Record<string, unknown>;
+}) {
+  const key = (r: GridRow): number | string => {
+    const c = r.c;
+    switch (sort.by) {
+      case "az": return c.name.toLowerCase();
+      case "plan": return PLAN_ORDER[planOf(c)];
+      case "amount": return -(n(c.monthly) || n(c.paid_amount));
+      case "pm": return -r.perMonth;
+      case "day": return c.pay_day ?? 99;
+      case "start": return r.start ? -Date.parse(r.start) : Infinity;
+      case "expires": return c.expires_on ?? "9999";
+    }
+  };
+  const sorted = [...rows].sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || a.c.name.localeCompare(b.c.name); });
+  const dash = <span className="text-dim">—</span>;
+  return (
+    <div className="overflow-x-auto">
+      <div className={`${GRID} border-b border-border bg-[#111] py-1.5 text-[10.5px] uppercase tracking-wide text-dim`}>
+        {COLS_C.map(([by, label, cls], i) => <span key={i} className={cls}>{by
+          ? <button type="button" onClick={() => onSort(by)} className={`uppercase hover:text-accent ${sort.by === by ? "text-accent" : ""}`}>{label}{sort.by === by ? (sort.dir === 1 ? " ▲" : " ▼") : ""}</button>
+          : label}</span>)}
+      </div>
+      {sorted.map((r) => {
+        const c = r.c, plan = planOf(c), expired = !!c.expires_on && c.expires_on < today;
+        return (
+          <div key={c.id} {...(rowProps?.(c) ?? {})} onClick={() => onOpen(c)} className={`${GRID} min-h-9 cursor-pointer border-b border-border/50 py-1 text-[13px] tabular-nums last:border-0 hover:bg-[#161616]`}>
+            {rowProps ? <Grip /> : <span />}
+            <span className="truncate text-[14px]">{c.name}</span>
+            <span className={plan === "monthly" ? "" : plan === "full" ? "text-[#9fd8ff]" : "text-dim"}>{plan === "monthly" ? "Monthly" : plan === "full" ? `Paid in full${c.paid_weeks ? ` · ${c.paid_weeks} wk` : ""}` : "Free"}</span>
+            <span className="text-right font-semibold">{plan === "monthly" ? `${money(n(c.monthly))}/mo` : plan === "full" ? money(n(c.paid_amount)) : dash}</span>
+            <span className={`text-right ${r.perMonth ? "" : "text-dim"}`}>{r.perMonth ? money(Math.round(r.perMonth)) : "$0"}</span>
+            <span className="text-right text-[#cfcfcf]">{c.pay_day ? `the ${ordinal(c.pay_day)}` : dash}</span>
+            <span className="whitespace-nowrap text-[#cfcfcf]">{r.start ? dateNice(r.start) : dash}</span>
+            <span className={`whitespace-nowrap ${expired ? "text-[#ff8a8a]" : "text-[#cfcfcf]"}`}>{c.expires_on ? `${dateNice(c.expires_on)}${expired ? " (expired)" : ""}` : dash}</span>
+            <span className="truncate text-[12px] text-dim">{c.notes ?? ""}</span>
+          </div>
+        );
+      })}
+      {!rows.length && empty && <p className="px-3 py-2 text-[12px] text-dim">{empty}</p>}
     </div>
   );
 }
