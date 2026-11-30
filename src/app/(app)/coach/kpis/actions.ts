@@ -57,3 +57,38 @@ export async function deleteKpi(table: KpiTable, id: string) {
   revalidatePath("/coach/kpis");
   return { ok: true };
 }
+
+/**
+ * November 29 (Michael): a client who stops moves to Leads instead of being deleted. Her lead is marked
+ * Source "Former client" (online or in person and her time slot carried over, plus what she paid in the notes),
+ * her past payments keep her name, and she comes off the KPIs.
+ */
+export async function moveClientToLeads(id: string) {
+  const db = await coach();
+  if (!db) return { error: "Coach only" };
+  const { data: c, error: e1 } = await db.from("kpi_clients").select("*").eq("id", id).single();
+  if (e1 || !c) return { error: e1?.message ?? "Client not found" };
+  const slot = c.slot_id ? (await db.from("kpi_slots").select("name").eq("id", c.slot_id).single()).data?.name ?? null : null;
+  const online = !!slot && /online/i.test(slot);
+  const [first, ...rest] = String(c.name ?? "").trim().split(/\s+/);
+  const money = (x: unknown) => `$${Math.round(Number(x) || 0).toLocaleString("en-US")}`;
+  const was = [
+    Number(c.monthly) ? `${money(c.monthly)}/mo` : Number(c.paid_amount) ? `paid in full ${money(c.paid_amount)}${c.paid_weeks ? ` for ${c.paid_weeks} weeks` : ""}` : null,
+    c.started_on ? `signed up ${c.started_on}` : null,
+    c.expires_on ? `paid until ${c.expires_on}` : null,
+  ].filter(Boolean).join(", ");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const notes = [`Former client (moved from KPIs ${today})${was ? `: ${was}` : ""}.`, c.notes].filter(Boolean).join("\n");
+  const { error: e2 } = await db.from("leads").insert({
+    first_name: first ?? "", last_name: rest.join(" "), source: "manual", lead_source: "Former client",
+    lead_type: slot ? (online ? "online" : "in_person") : null, time_slot: slot && !online ? slot : null, notes,
+  });
+  if (e2) return { error: e2.message };
+  // Her past payments keep her name once she's off the KPIs.
+  await db.from("kpi_payments").update({ name: c.name }).eq("client_id", id).eq("name", "");
+  const { error: e3 } = await db.from("kpi_clients").delete().eq("id", id);
+  if (e3) return { error: e3.message };
+  revalidatePath("/coach/kpis");
+  revalidatePath("/coach/leads");
+  return { ok: true };
+}

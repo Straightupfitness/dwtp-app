@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
 import { Grip, useDnd } from "@/components/useDnd";
-import { deleteKpi, saveKpi, type KpiTable } from "./actions";
+import { deleteKpi, moveClientToLeads, saveKpi, type KpiTable } from "./actions";
 import { Matrix, usePlan } from "./Planner";
 import type { CalEvent, PlanItem } from "./items";
 
@@ -36,6 +36,7 @@ export default function KpiView({ d }: { d: Data }) {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [err, setErr] = useState("");
   const [sure, setSure] = useState(false);
+  const [moveSure, setMoveSure] = useState(false);
   const [pending, start] = useTransition();
   const plan = usePlan(d.items);
   const [expSort, setExpSort] = useState<{ by: "cost" | "az" | "day"; dir: 1 | -1 }>({ by: "cost", dir: 1 });
@@ -139,7 +140,7 @@ export default function KpiView({ d }: { d: Data }) {
   const open = (table: KpiTable, title: string, row?: Record<string, unknown>, defaults: Record<string, unknown> = {}) => {
     const f: Record<string, unknown> = {};
     for (const fl of FORMS[table]) f[fl.k] = row ? (row[fl.k] ?? (fl.kind === "bool" ? false : "")) : (defaults[fl.k] ?? (fl.kind === "bool" ? false : fl.kind === "select" ? fl.options?.[0]?.[0] ?? "" : ""));
-    setEdit({ table, id: (row?.id as string) ?? null, title, f }); setErr(""); setSure(false);
+    setEdit({ table, id: (row?.id as string) ?? null, title, f }); setErr(""); setSure(false); setMoveSure(false);
   };
 
   // ── Pieces ──────────────────────────────────────────────
@@ -296,6 +297,10 @@ export default function KpiView({ d }: { d: Data }) {
             </div>
             {err && <p className="text-sm text-[var(--red)]">{err}</p>}
             <button disabled={pending} className="min-h-12 w-full rounded-xl bg-accent font-semibold text-black disabled:opacity-50">{pending ? "Saving…" : edit.id ? "Save" : "Add"}</button>
+            {/* November 29: a client who stops goes to Leads (Source: Former client) instead of being deleted. */}
+            {edit.id && edit.table === "kpi_clients" && (moveSure
+              ? <button type="button" disabled={pending} onClick={() => start(async () => { const r = await moveClientToLeads(edit.id!); if (r?.error) setErr(r.error); else { setEdit(null); setMoveSure(false); } })} className="min-h-11 w-full rounded-xl border border-accent text-[14px] font-semibold text-accent">Yes, move {String(edit.f.name ?? "her").split(" ")[0]} to Leads</button>
+              : <button type="button" onClick={() => setMoveSure(true)} className="min-h-11 w-full rounded-xl border border-border text-[14px]">Not continuing? Move to Leads (as a former client)</button>)}
             {edit.id && (sure
               ? <button type="button" disabled={pending} onClick={() => start(async () => { const r = await deleteKpi(edit.table, edit.id!); if (r?.error) setErr(r.error); else setEdit(null); })} className="min-h-11 w-full rounded-xl border border-[var(--red)] text-[14px] text-[var(--red)]">Yes, delete it</button>
               : <button type="button" onClick={() => setSure(true)} className="min-h-11 w-full text-[14px] text-[var(--red)]">Delete</button>)}
