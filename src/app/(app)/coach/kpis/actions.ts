@@ -42,7 +42,14 @@ export async function saveKpi(table: KpiTable, id: string | null, data: Record<s
   if (!(table in FIELDS)) return { error: "Unknown table" };
   const row = clean(table, data);
   if ("name" in FIELDS[table] && !row.name && table !== "kpi_payments") return { error: "Give it a name." };
-  const { error } = id ? await db.from(table).update(row).eq("id", id) : await db.from(table).insert(row);
+  let { error } = id ? await db.from(table).update(row).eq("id", id) : await db.from(table).insert(row);
+  // November 29: a newer column whose SQL hasn't run yet (e.g. pay_day before SQL 42): save everything else.
+  const col = error?.message.match(/column "?(?:\w+\.)?(\w+)"? (?:of relation "\w+" )?does not exist|Could not find the '(\w+)' column/);
+  const missingCol = col?.[1] ?? col?.[2];
+  if (error && missingCol && missingCol in row) {
+    delete row[missingCol];
+    ({ error } = id ? await db.from(table).update(row).eq("id", id) : await db.from(table).insert(row));
+  }
   if (error) return { error: /does not exist|schema cache/i.test(error.message) ? "Run the KPIs SQL file in Supabase first." : error.message };
   revalidatePath("/coach/kpis");
   return { ok: true };
