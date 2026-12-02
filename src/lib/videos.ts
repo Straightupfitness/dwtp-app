@@ -7,7 +7,7 @@ import { supabaseUrl } from "./supabase/config";
  */
 export type ProgramVideo = { code: string; url: string; portrait: boolean | null; seconds: number | null };
 
-export const VIDEO_CODE = /^(ONB|7X|CHK|MED|HH|SBW|SMF|SUP|FAQ|BC)-(\d{1,3})$/;
+export const VIDEO_CODE = /^(ONB|7X|CHK|MED|HH|SBW|SMF|SUP|FAQ|BC|BW)-(\d{1,3})$/;
 
 /** The codes Michael has scripts for, grouped the way he records them. */
 export const VIDEO_SETS: { title: string; prefix: string; codes: string[] }[] = [
@@ -21,12 +21,14 @@ export const VIDEO_SETS: { title: string; prefix: string; codes: string[] }[] = 
   // November 22: the Xperiencify-hosted videos of the bonus courses (Strong & Sculpted Days 1–3).
   { title: "Bonus courses", prefix: "BC", codes: Array.from({ length: 24 }, (_, i) => `BC-${String(i + 1).padStart(2, "0")}`) }, // 21–24: Capacity Jumpstart (coach only)
   { title: "Habits & Homework", prefix: "HH", codes: Array.from({ length: 26 }, (_, i) => `HH-${String(i + 1).padStart(2, "0")}`) },
+  // December 1: the Bad Week Plan video, shown in "Having a bad week?" and on the bad-week card on Today.
+  { title: "Bad Week Plan", prefix: "BW", codes: ["BW-01"] },
   { title: "Strong Body Wednesday (by week)", prefix: "SBW", codes: Array.from({ length: 26 }, (_, i) => `SBW-${String(i + 1).padStart(2, "0")}`) },
 ];
 
 /** "chk 2.mp4", "CHK-02 final.mov" → "CHK-02". Null when the name has no code. */
 export function codeFromFileName(name: string): string | null {
-  const m = name.toUpperCase().match(/\b(ONB|7X|CHK|MED|HH|SBW|SMF|SUP|FAQ|BC)[\s_-]*0*(\d{1,3})\b/);
+  const m = name.toUpperCase().match(/\b(ONB|7X|CHK|MED|HH|SBW|SMF|SUP|FAQ|BC|BW)[\s_-]*0*(\d{1,3})\b/);
   return m ? `${m[1]}-${m[2].padStart(2, "0")}` : null;
 }
 

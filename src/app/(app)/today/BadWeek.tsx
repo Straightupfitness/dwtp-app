@@ -3,17 +3,25 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { BAD_WEEK_LIMIT, BAD_WEEK_THREE } from "@/lib/bad-weeks";
 import { startBadWeek, undoBadWeek } from "./actions";
+import MedalVideo from "@/components/MedalVideo";
+import type { ProgramVideo } from "@/lib/videos";
+
+/** December 1: Michael's Bad Week Plan video (BW-01), once he has uploaded it. */
+const Watch = ({ video }: { video: ProgramVideo | null }) => video
+  ? <MedalVideo url={video.url} seconds={video.seconds} color="#7c5cff" name="The Bad Week Plan" label="Watch Michael explain the Bad Week Plan" />
+  : null;
 
 const display = "font-[family-name:var(--font-display)] uppercase";
 
 /** This week is a bad week: just the three things (November 6). */
-export function BadWeekActive({ left }: { left: number }) {
+export function BadWeekActive({ left, video = null }: { left: number; video?: ProgramVideo | null }) {
   const [pending, start] = useTransition();
   const [ask, setAsk] = useState(false);
   return (
     <section className="space-y-3 rounded-2xl border border-[#7c5cff]/60 bg-[#151024] p-4">
       <p className="text-[11px] uppercase tracking-[0.15em] text-[#b9a6ff]">Bad Week Plan · this week</p>
       <h2 className={`${display} text-[22px] leading-tight`}>Just these three things</h2>
+      <Watch video={video} />
       <ol className="space-y-2">
         {BAD_WEEK_THREE.map((t, i) => (
           <li key={t.title} className="flex gap-3 rounded-xl bg-black/30 p-2.5">
@@ -34,7 +42,7 @@ export function BadWeekActive({ left }: { left: number }) {
 }
 
 /** "Having a bad week?" (at the bottom of Today). */
-export function BadWeekOffer({ left }: { left: number }) {
+export function BadWeekOffer({ left, video = null }: { left: number; video?: ProgramVideo | null }) {
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
@@ -49,6 +57,7 @@ export function BadWeekOffer({ left }: { left: number }) {
       </button>
       {open && (
         <div className="space-y-2.5 pb-3.5 text-[14px] leading-snug text-[#cfcfcf]">
+          <Watch video={video} />
           <p>Work deadline, sick kid, travel, the flu. When life wins a week, switch to the Bad Week Plan and do just three things:</p>
           <ol className="list-decimal space-y-1 pl-5">{BAD_WEEK_THREE.map((t) => <li key={t.title}>{t.title}</li>)}</ol>
           <p>Everything else pauses, and the week still counts. You get {BAD_WEEK_LIMIT} across the 26 weeks{left < BAD_WEEK_LIMIT ? ` (${left} left)` : ""}.</p>

@@ -8,7 +8,7 @@ const len = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.roun
  * November 10: Michael's medal video. A small portrait thumbnail she taps to watch full screen, so it doesn't push
  * the habit list down the page.
  */
-export default function MedalVideo({ url, seconds, color, name, compact = false }: { url: string; seconds: number | null; color: string; name: string; compact?: boolean }) {
+export default function MedalVideo({ url, seconds, color, name, compact = false, label = "Watch Michael explain this medal" }: { url: string; seconds: number | null; color: string; name: string; compact?: boolean; label?: string }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -29,7 +29,7 @@ export default function MedalVideo({ url, seconds, color, name, compact = false 
           </span>
         </span>
         <span className="min-w-0">
-          <span className="block text-[14px] font-semibold">Watch Michael explain this medal</span>
+          <span className="block text-[14px] font-semibold">{label}</span>
           <span className="block text-xs text-dim">{len(seconds)}{seconds ? " · " : ""}Tap to play</span>
         </span>
       </button>

@@ -18,6 +18,7 @@ import WaterCard from "./WaterCard";
 import SleepCard from "./SleepCard";
 import BookCall from "@/components/BookCall";
 import { BadWeekActive, BadWeekOffer } from "./BadWeek";
+import { loadVideos } from "@/lib/videos";
 import { BAD_WEEK_LIMIT, loadBadWeeks } from "@/lib/bad-weeks";
 import { loadCycle } from "@/lib/cycle";
 import CycleToday from "@/components/cycle/CycleToday";
@@ -93,6 +94,8 @@ export default async function TodayPage() {
   const badWeeks = await loadBadWeeks(supabase, user!.id);
   const badNow = week >= 1 && badWeeks.includes(week);
   const badLeft = Math.max(0, BAD_WEEK_LIMIT - badWeeks.length);
+  // December 1: the Bad Week Plan video (BW-01), if uploaded.
+  const badVideo = week >= 1 ? (await loadVideos(supabase, "BW")).get("BW-01") ?? null : null;
 
   // November 2: before her start date she can still log weight, steps, food and water every day.
   const notStarted = week === 0;
@@ -195,7 +198,7 @@ export default async function TodayPage() {
         : <DoThisFirst userId={user!.id} name={profile?.full_name ?? null} homeDone={!!profile?.home_screen_at} avatarPath={profile?.avatar_path ?? null} />}
 
       {startNote}
-      {badNow && <BadWeekActive left={badLeft} />}
+      {badNow && <BadWeekActive left={badLeft} video={badVideo} />}
       {/* November 23 (Michael): her numbers under one folded title, in the same style as her habits. */}
       <Fold id="numbers" title="Track your numbers" icon={<SectionIcon name="numbers" />} defaultOpen>
       <QuickStats today={today} yesterday={yesterday}
@@ -258,7 +261,7 @@ export default async function TodayPage() {
       </Suspense>
       <Fold id="help" title="Need help?" icon={<SectionIcon name="help" />}>
         <BookCall sub />
-        {week >= 1 && !badNow && <BadWeekOffer left={badLeft} />}
+        {week >= 1 && !badNow && <BadWeekOffer left={badLeft} video={badVideo} />}
       </Fold>
 
     </section>
