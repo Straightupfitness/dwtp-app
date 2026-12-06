@@ -242,7 +242,7 @@ export default async function TodayPage() {
                       {cg.videos.map((v) => <div key={v.name} className="py-2"><MedalVideo compact url={v.url} seconds={v.seconds} color={cg.color} name={v.name} /></div>)}
                       {cg.items.map((it) => (
                         <ItemCheck key={it.id} itemId={it.id} done={it.doneNow} complete={it.complete} title={it.title} detail={it.detail} eyebrow={it.medal}
-                          progress={it.progress} target={it.target} cadence={it.cadence} color={cg.color} auto={it.auto} alsoIn={it.alsoIn} howTo={it.howTo} />
+                          progress={it.progress} target={it.target} cadence={it.cadence} color={cg.color} auto={it.auto} alsoIn={it.alsoIn} howTo={it.howTo} buy={it.buy} />
                       ))}
                     </div>
                   </details>

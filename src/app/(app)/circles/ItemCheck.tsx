@@ -4,11 +4,12 @@ import { toggleHabit } from "../habits/actions";
 import { celebrate, markSeen } from "@/lib/celebrate";
 import Link from "next/link";
 import { AUTO_HABIT_LINKS, type HowTo } from "@/lib/circles";
+import type { BuyLink } from "@/lib/buy-links";
 
 /** One habit's check-off button: today (daily), this week (weekly) or once (Get / Learn). */
-export default function ItemCheck({ itemId, done, complete, title, detail, eyebrow, progress, target, cadence, color, alsoIn, auto, howTo }: {
+export default function ItemCheck({ itemId, done, complete, title, detail, eyebrow, progress, target, cadence, color, alsoIn, auto, howTo, buy }: {
   itemId: string; done: boolean; complete: boolean; title: string; detail?: string | null; eyebrow?: string;
-  progress: number; target: number; cadence: string; color: string; alsoIn?: string[]; auto?: string | null; howTo?: HowTo | null;
+  progress: number; target: number; cadence: string; color: string; alsoIn?: string[]; auto?: string | null; howTo?: HowTo | null; buy?: BuyLink[];
 }) {
   const [on, setOn] = useOptimistic(done);
   const [, start] = useTransition();
@@ -46,11 +47,28 @@ export default function ItemCheck({ itemId, done, complete, title, detail, eyebr
       </span>
     </Tag>
   );
-  if (!howTo) return check;
+  if (!howTo && !buy?.length) return check;
   return (
     <div>
       {check}
-      <HowToCard howTo={howTo} color={color} />
+      {!!buy?.length && <WhereToBuy links={buy} color={color} />}
+      {howTo && <HowToCard howTo={howTo} color={color} />}
+    </div>
+  );
+}
+
+/** December 6 (Michael): "Where to buy" under an item that names a product he has linked in the FAQ. */
+function WhereToBuy({ links, color }: { links: BuyLink[]; color: string }) {
+  const ext = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></svg>;
+  const pill = "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-semibold";
+  return (
+    <div className="-mt-1 mb-2 ml-10 flex flex-wrap items-center gap-1.5">
+      {links.length === 1
+        ? <a href={links[0].url} target="_blank" rel="noopener noreferrer sponsored" className={pill} style={{ borderColor: color, color }}>Where to buy{ext}</a>
+        : <>
+            <span className="text-[12px] text-dim">Where to buy:</span>
+            {links.map((l) => <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer sponsored" className={pill} style={{ borderColor: color, color }}>{l.label}{ext}</a>)}
+          </>}
     </div>
   );
 }

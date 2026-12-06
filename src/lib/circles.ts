@@ -14,6 +14,7 @@
  *   every habit there is checked off once, when she does it, never a 14-day streak.
  * - "Log your symptoms every day" (Menopause Symptoms) also checks itself off on days she logs in the cycle tracker.
  */
+import { buyLinksFor, faqBuyLinks, type BuyLink } from "./buy-links";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { STREAK_DAYS, STREAK_WEEKS, dailyStreak, programWeek, todayIn } from "./program";
 import { loadVideos } from "./videos";
@@ -51,6 +52,7 @@ export type HowTo = { title: string; why: string; steps: string[] };
 export type ItemState = {
   id: string; title: string; detail: string | null; type: string; cadence: string; habitKey: string | null;
   howTo?: HowTo | null;
+  buy?: BuyLink[];        // December 6: products this item names that have a link in the FAQ
   complete: boolean;
   doneNow: boolean;       // daily: done today · weekly: done this week · once: done
   progress: number;       // days (daily) or weeks (weekly) toward the target
@@ -176,6 +178,9 @@ export async function loadProgram(supabase: SupabaseClient, userId: string): Pro
   // How-to cards (SQL 17). A separate read, so the app still works before the column exists.
   const howRes = await supabase.from("ring_items").select("id, how_to").not("how_to", "is", null);
   const howTo = new Map<string, HowTo>(howRes.error ? [] : (howRes.data ?? []).map((h) => [h.id as string, h.how_to as HowTo]));
+  // December 6: "Where to buy" links, from the FAQ shopping lists.
+  const faqRes = await supabase.from("faq_items").select("links").eq("kind", "list");
+  const buyLinks = faqBuyLinks(faqRes.error ? [] : faqRes.data ?? []);
 
   function itemState(i: Row, circleName: string, circleKind = "growth", circleSlug = ""): ItemState {
     const id = i.id as string, type = i.item_type as string;
@@ -189,6 +194,7 @@ export async function loadProgram(supabase: SupabaseClient, userId: string): Pro
       auto: key ? AUTO_HABITS[key] ?? null : null,
       id, title: i.title as string, detail: (i.detail as string) ?? null, type, cadence, habitKey: (i.habit_key as string) ?? null,
       howTo: howTo.get(id) ?? null,
+      buy: buyLinksFor(`${i.title as string} ${(i.detail as string) ?? ""}`, buyLinks),
       ...(symptoms ? { detail: "Log them in the Cycle tracker (Me → Cycle tracker, symptoms mode) and this checks itself off. Or check it off here." } : {}),
       alsoIn: i.habit_key ? [...(circlesOfKey.get(i.habit_key as string) ?? [])].filter((n) => n !== circleName) : [],
     };
