@@ -7,7 +7,43 @@ export type FoodItem = {
   potassium_mg: number;
   /** November 23: true when it's an alcoholic drink (the food AI marks it); its calories count as alcohol. */
   alcohol?: boolean;
-};
+} & Extras;
+
+/**
+ * December 10 (a client asked to see her fats): fats and carbs, with their parts. Optional, because meals logged
+ * before this don't have them; the day breakdown says so instead of showing a wrong 0.
+ */
+export const EXTRA_KEYS = ["fat_g", "sat_fat_g", "unsat_fat_g", "trans_fat_g", "carbs_g", "sugar_g"] as const;
+export type ExtraKey = (typeof EXTRA_KEYS)[number];
+export type Extras = Partial<Record<ExtraKey, number>>;
+
+/** Fats and carbs times k (only the ones the food has). */
+export function scaleExtras(f: Extras, k: number): Extras {
+  const out: Extras = {};
+  for (const key of EXTRA_KEYS) { const v = f[key]; if (typeof v === "number" && Number.isFinite(v)) out[key] = Math.round(v * k * 10) / 10; }
+  return out;
+}
+
+/** Fats and carbs added up over foods (a key only when some food has it). */
+export function sumExtras(items: Extras[]): Extras {
+  const out: Extras = {};
+  for (const i of items) for (const key of EXTRA_KEYS) { const v = i[key]; if (typeof v === "number" && Number.isFinite(v)) out[key] = (out[key] ?? 0) + v; }
+  return out;
+}
+
+/** Protein, fats with their parts, carbs with sugars and fiber, for a meal or a day. */
+export type Breakdown = { protein: number; fat: number; sat: number; unsat: number; trans: number; carbs: number; sugar: number; fiber: number; withFats: number; foods: number };
+export function breakdown(items: FoodItem[]): Breakdown {
+  const b: Breakdown = { protein: 0, fat: 0, sat: 0, unsat: 0, trans: 0, carbs: 0, sugar: 0, fiber: 0, withFats: 0, foods: 0 };
+  const n = (x: unknown) => Number(x) || 0;
+  for (const i of items) {
+    b.foods++; b.protein += n(i.protein_g); b.fiber += n(i.fiber_g);
+    if (typeof i.fat_g === "number" || typeof i.carbs_g === "number") b.withFats++;
+    b.fat += n(i.fat_g); b.sat += n(i.sat_fat_g); b.unsat += n(i.unsat_fat_g); b.trans += n(i.trans_fat_g);
+    b.carbs += n(i.carbs_g); b.sugar += n(i.sugar_g);
+  }
+  return b;
+}
 
 export type FoodEstimate = { items: FoodItem[]; notes?: string };
 
@@ -28,7 +64,7 @@ export function totals(items: FoodItem[]) {
 /** A food from a database, per 100 g, plus its usual serving if known. */
 export type DbFood = {
   id: string; name: string; brand?: string | null; source: "usda" | "off";
-  per100: { calories: number; protein_g: number; fiber_g: number; potassium_mg: number };
+  per100: { calories: number; protein_g: number; fiber_g: number; potassium_mg: number } & Extras;
   servingGrams?: number | null; servingLabel?: string | null;
   /** Household portions with their weight: [{label: "1 egg", grams: 50}, {label: "1 cup", grams: 245}]. */
   portions?: { label: string; grams: number }[];
@@ -45,6 +81,7 @@ export function scaleFood(f: DbFood, grams: number, label?: string): FoodItem {
     protein_g: r1(f.per100.protein_g * k),
     fiber_g: r1(f.per100.fiber_g * k),
     potassium_mg: Math.round(f.per100.potassium_mg * k),
+    ...scaleExtras(f.per100, k),
   };
 }
 

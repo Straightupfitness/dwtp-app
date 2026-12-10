@@ -199,13 +199,16 @@ export async function logRecipe(id: number, servings: number, mealSlot: "meal_1"
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: "Not signed in" };
   const k = Math.max(0.25, Math.min(6, Number(servings) || 1));
-  const { data: r } = await supabase.from("recipes").select("name, calories, protein_g, fiber_g, potassium_mg").eq("id", id).maybeSingle();
+  const { data: r } = await supabase.from("recipes").select("name, calories, protein_g, fiber_g, potassium_mg, fat_g, carbs_g").eq("id", id).maybeSingle();
   if (!r) return { error: "Recipe not found" };
   const name = String(r.name).replace(/\s*\((\d+)\s*calories?[^)]*\)\s*$/i, "").trim();
   const item: FoodItem = {
     name, amount: `${k} serving${k === 1 ? "" : "s"}`,
     calories: Math.round(Number(r.calories ?? 0) * k), protein_g: Math.round(Number(r.protein_g ?? 0) * k * 10) / 10,
     fiber_g: Math.round(Number(r.fiber_g ?? 0) * k * 10) / 10, potassium_mg: Math.round(Number(r.potassium_mg ?? 0) * k),
+    // December 10: recipes carry total fat and carbs (not their parts).
+    ...(r.fat_g != null ? { fat_g: Math.round(Number(r.fat_g) * k * 10) / 10 } : {}),
+    ...(r.carbs_g != null ? { carbs_g: Math.round(Number(r.carbs_g) * k * 10) / 10 } : {}),
   };
   const { error } = await supabase.from("food_logs").insert({
     client_id: user.id, meal_slot: mealSlot, source: "recipe", recipe_id: id, description: name, photo_path: null, items: [item],

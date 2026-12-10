@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/program";
 import { addDays } from "@/lib/daily";
-import type { FoodItem } from "@/lib/food";
+import { breakdown, type FoodItem } from "@/lib/food";
+import MacroBreakdown from "@/components/MacroBreakdown";
 
 const display = "font-[family-name:var(--font-display)] uppercase";
 const SLOT: Record<string, string> = { meal_1: "Meal 1", meal_2: "Meal 2", meal_3: "Meal 3", other: "Other" };
@@ -56,6 +57,8 @@ export default async function ClientFood({ params, searchParams }: { params: Pro
           <div key={l}><p className={`${display} text-xl leading-none`}>{v}</p><p className="mt-1 text-[11px] text-dim">{l}</p></div>
         ))}
       </div>
+      {/* December 10: protein, fats and carbs with their parts, as she sees them. */}
+      {meals.length > 0 && <div className="rounded-[18px] border border-border bg-card px-3 pb-3 [&>div]:border-t-0"><MacroBreakdown b={breakdown(meals.flatMap((m) => (m.items as FoodItem[] | null) ?? []))} /></div>}
       {meals.map((m) => (
         <article key={m.id} className="space-y-2 rounded-[18px] border border-border bg-card p-3">
           <div className="flex items-baseline justify-between gap-2">

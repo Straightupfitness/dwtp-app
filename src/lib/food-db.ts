@@ -1,5 +1,5 @@
 import "server-only";
-import type { DbFood } from "./food";
+import type { DbFood, Extras } from "./food";
 
 /**
  * USDA FoodData Central (whole foods) and Open Food Facts (packaged foods by barcode).
@@ -20,11 +20,28 @@ type UsdaFood = {
 };
 
 function pick(ns: UsdaNutrient[], nums: string[]) {
+  return find(ns, nums) ?? 0;
+}
+function find(ns: UsdaNutrient[], nums: string[]): number | null {
   for (const num of nums) {
     const n = ns.find((x) => (x.nutrientNumber ?? x.nutrient?.number) === num || String(x.nutrientId) === num);
     if (n?.value != null) return n.value;
   }
-  return 0;
+  return null;
+}
+// December 10: fats (total, saturated, mono + poly = unsaturated, trans) and carbs (total, sugars).
+const FAT = ["204", "1004"], SAT = ["606", "1258"], MONO = ["645", "1292"], POLY = ["646", "1293"], TRANS = ["605", "1257"],
+  CARBS = ["205", "1005"], SUGAR = ["269", "2000", "1063"];
+const r1 = (n: number) => Math.round(n * 10) / 10;
+/** Fats and carbs per 100 g. Unsaturated = mono + poly; when neither is listed, total fat minus saturated and trans. */
+function extras(fat: number | null, sat: number | null, mono: number | null, poly: number | null, trans: number | null, carbs: number | null, sugar: number | null): Extras {
+  const out: Extras = {};
+  if (fat != null) {
+    out.fat_g = r1(fat); out.sat_fat_g = r1(sat ?? 0); out.trans_fat_g = r1(trans ?? 0);
+    out.unsat_fat_g = r1(mono != null || poly != null ? (mono ?? 0) + (poly ?? 0) : Math.max(0, fat - (sat ?? 0) - (trans ?? 0)));
+  }
+  if (carbs != null) { out.carbs_g = r1(carbs); out.sugar_g = r1(sugar ?? 0); }
+  return out;
 }
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s,(-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
 
@@ -34,7 +51,8 @@ function fromUsda(f: UsdaFood): DbFood {
   return {
     id: `usda:${f.fdcId}`, source: "usda", name: titleCase(f.description), brand: f.brandName || f.brandOwner || null,
     // Branded foods in FDC are stored per 100 g as well.
-    per100: { calories: pick(ns, ENERGY), protein_g: pick(ns, PROTEIN), fiber_g: pick(ns, FIBER), potassium_mg: pick(ns, POTASSIUM) },
+    per100: { calories: pick(ns, ENERGY), protein_g: pick(ns, PROTEIN), fiber_g: pick(ns, FIBER), potassium_mg: pick(ns, POTASSIUM),
+      ...extras(find(ns, FAT), find(ns, SAT), find(ns, MONO), find(ns, POLY), find(ns, TRANS), find(ns, CARBS), find(ns, SUGAR)) },
     servingGrams: grams, servingLabel: f.householdServingFullText ?? null,
     portions: (f.foodMeasures ?? []).filter((m) => m.disseminationText && m.gramWeight && !/not specified/i.test(m.disseminationText))
       .map((m) => ({ label: m.disseminationText!.trim(), grams: m.gramWeight! })).slice(0, 8),
@@ -65,12 +83,14 @@ function fromOff(p: OffProduct, code: string): DbFood | null {
   if (!p.nutriments) return null;
   const n = p.nutriments;
   const num = (k: string) => Number(n[k] ?? 0) || 0;
+  const opt = (k: string) => (n[k] == null || n[k] === "" || !Number.isFinite(Number(n[k])) ? null : Number(n[k]));
   const kcal = num("energy-kcal_100g") || num("energy_100g") / 4.184;
   if (!kcal && !num("proteins_100g")) return null;
   const sg = Number(p.serving_quantity) || null;
   return {
     id: `off:${code}`, source: "off", name: p.product_name?.trim() || "Packaged food", brand: p.brands?.split(",")[0]?.trim() || null,
-    per100: { calories: Math.round(kcal), protein_g: num("proteins_100g"), fiber_g: num("fiber_100g"), potassium_mg: Math.round(num("potassium_100g") * 1000) },
+    per100: { calories: Math.round(kcal), protein_g: num("proteins_100g"), fiber_g: num("fiber_100g"), potassium_mg: Math.round(num("potassium_100g") * 1000),
+      ...extras(opt("fat_100g"), opt("saturated-fat_100g"), opt("monounsaturated-fat_100g"), opt("polyunsaturated-fat_100g"), opt("trans-fat_100g"), opt("carbohydrates_100g"), opt("sugars_100g")) },
     servingGrams: sg, servingLabel: p.serving_size ?? null,
   };
 }

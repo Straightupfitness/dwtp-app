@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { scaleFood, type DbFood, type FoodItem } from "@/lib/food";
+import { scaleExtras, scaleFood, type DbFood, type FoodItem } from "@/lib/food";
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const fmtK = (k: number) => (k === 0.5 ? "½" : k === 1.5 ? "1½" : String(k));
@@ -44,7 +44,7 @@ export default function FoodSearch({ onAdd, mine = [] }: { onAdd: (item: FoodIte
   }, [q]);
 
   if (mineAt) {
-    const item: FoodItem = { ...mineAt, amount: times(mineAt.amount, k), calories: Math.round(mineAt.calories * k), protein_g: r1(mineAt.protein_g * k), fiber_g: r1(mineAt.fiber_g * k), potassium_mg: Math.round(mineAt.potassium_mg * k) };
+    const item: FoodItem = { ...mineAt, amount: times(mineAt.amount, k), calories: Math.round(mineAt.calories * k), protein_g: r1(mineAt.protein_g * k), fiber_g: r1(mineAt.fiber_g * k), potassium_mg: Math.round(mineAt.potassium_mg * k), ...scaleExtras(mineAt, k) };
     return (
       <div className="space-y-3 rounded-2xl border border-accent/60 bg-bg p-3">
         <p className="text-[15px] font-medium">{mineAt.name} <span className="text-[12px] text-dim">· last time {mineAt.amount}</span></p>

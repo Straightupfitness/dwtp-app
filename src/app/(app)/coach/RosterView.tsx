@@ -198,7 +198,8 @@ export default function RosterView({ rows }: { rows: RosterRow[] }) {
           return (
             <li key={r.id} className={`grid grid-cols-[24px_1fr_auto] items-center gap-x-2 gap-y-1.5 px-2.5 py-2 ${COLS} md:gap-x-2 ${on ? "bg-accent/10" : ""}`}>
               <input type="checkbox" checked={on} onChange={() => toggle(r.id)} aria-label={`Select ${r.name}`} className="size-[18px] accent-[var(--accent)] md:order-1" />
-              <span className="flex min-w-0 items-center gap-1 md:order-2">
+              {/* December 10 (Michael): on a phone the name gets the whole row; the alerts go on the line below. */}
+              <span className="col-span-2 flex min-w-0 items-center gap-1 md:order-2 md:col-span-1">
               <Link href={`/coach/clients/${r.id}`} className="flex min-w-0 flex-1 items-center gap-2">
                 <Avatar name={r.name} path={r.avatar} size={32} />
                 <span className="min-w-0">
@@ -215,7 +216,7 @@ export default function RosterView({ rows }: { rows: RosterRow[] }) {
                 )}
               </span>
               {/* Alerts, stacked on the right. */}
-              <span className="flex max-w-[230px] flex-wrap content-center justify-end gap-0.5 justify-self-end md:order-4 md:max-w-none md:self-stretch md:justify-self-stretch md:border-l md:border-[#262626] md:pl-2">
+              <span className="col-span-3 flex flex-wrap content-center justify-start gap-0.5 pl-[32px] md:order-4 md:col-span-1 md:justify-end md:self-stretch md:border-l md:border-[#262626] md:pl-2">
                 {alerts.map((x, i) => x.href
                   ? <Link key={i} href={x.href} className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] ${x.cls}`}>{x.text}</Link>
                   : <span key={i} className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] ${x.cls}`}>{x.text}</span>)}

@@ -11,7 +11,7 @@ export const maxDuration = 60;
 const SYSTEM = `You estimate the nutrition of a meal for a women's fat-loss coaching app (DWTP).
 You get a photo of the meal, a spoken or typed description, or both.
 Return ONLY a JSON object, no other text:
-{"items":[{"name":"","amount":"","calories":0,"protein_g":0,"fiber_g":0,"potassium_mg":0,"alcohol":false}],"notes":""}
+{"items":[{"name":"","amount":"","calories":0,"protein_g":0,"fiber_g":0,"potassium_mg":0,"fat_g":0,"sat_fat_g":0,"unsat_fat_g":0,"trans_fat_g":0,"carbs_g":0,"sugar_g":0,"alcohol":false}],"notes":""}
 Rules:
 - One entry per food you can identify. Use USDA-style typical values.
 - "amount" in everyday units (e.g. "6 oz", "1 medium", "1 cup", "2 tbsp").
@@ -19,10 +19,13 @@ Rules:
 - If the description gives amounts or brands, use them over what the photo suggests.
 - Include sauces, oils, butter, dressings and drinks: the "tiny calories" count.
 - When unsure of portion size, assume a typical home portion and say so in "notes" (one short sentence).
-- Whole numbers for calories and potassium; one decimal for protein and fiber.
+- Whole numbers for calories and potassium; one decimal for protein, fiber, fats and carbs.
+- FATS AND CARBS (December 10): "fat_g" is total fat, split into "sat_fat_g" (saturated), "unsat_fat_g" (unsaturated: mono and
+  poly together) and "trans_fat_g" (trans); the three add up to about the total. "carbs_g" is total carbohydrate (fiber included,
+  as on a US label) and "sugar_g" is total sugars.
 - If her food rules or usual foods are given, they win over what a photo seems to show (a sausage she logs as turkey sausage IS turkey sausage).
 - PACKAGED FOOD (November 21, Elizabeth): if a photo shows a package, a jar or a Nutrition Facts label, read the label. Use the label's
-  numbers exactly (calories, protein, fiber, potassium per serving) and its full serving size as the amount, word for word
+  numbers exactly (calories, protein, fiber, potassium, fats and carbs per serving; unsaturated = total fat minus saturated and trans when the label doesn't list it) and its full serving size as the amount, word for word
   (e.g. "2 scoops (50 g)", not "1 scoop"). One labeled serving is the default. Only change the amount when her description
   says how much she used ("1 scoop", "half a serving", "2 servings"), and then scale every number from the label.
   Name it by brand and product (e.g. "Orgain Organic Protein, Creamy Chocolate Fudge"). If one photo shows the front and another

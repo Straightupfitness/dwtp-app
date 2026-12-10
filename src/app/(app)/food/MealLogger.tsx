@@ -4,7 +4,7 @@ import { photoTakenAt } from "@/lib/exif";
 import { useDictation } from "@/lib/useDictation";
 import { createClient } from "@/lib/supabase/client";
 import { shrinkImage } from "@/lib/image";
-import { parseQty, totals, type FoodItem } from "@/lib/food";
+import { parseQty, scaleExtras, sumExtras, totals, type FoodItem } from "@/lib/food";
 import { saveMeal, updateMeal, deleteGoTo, updateGoTo, uploadFoodPhoto, saveGoTo } from "./actions";
 import { EDIT_EVENT, type MealToEdit } from "./EditMeal";
 import FoodSearch from "./FoodSearch";
@@ -24,7 +24,7 @@ const fmtQty = (n: number) => (Math.abs(n - Math.round(n)) < 0.01 ? String(Math.
 /** The same food, k times as much: every number scales together. */
 function scaleItem(base: FoodItem, k: number, amount: string): FoodItem {
   const r1 = (x: number) => Math.round(x * k * 10) / 10;
-  return { ...base, amount, calories: Math.round(base.calories * k), protein_g: r1(base.protein_g), fiber_g: r1(base.fiber_g), potassium_mg: Math.round(base.potassium_mg * k) };
+  return { ...base, amount, calories: Math.round(base.calories * k), protein_g: r1(base.protein_g), fiber_g: r1(base.fiber_g), potassium_mg: Math.round(base.potassium_mg * k), ...scaleExtras(base, k) };
 }
 
 export default function MealLogger({ userId, defaultSlot, goTos, day, isToday, myFoods = [] }: { userId: string; defaultSlot: Slot; goTos: GoTo[]; day: string; isToday: boolean; myFoods?: FoodItem[] }) {
@@ -125,7 +125,7 @@ export default function MealLogger({ userId, defaultSlot, goTos, day, isToday, m
   const potItem = (k: number, amount: string): FoodItem => {
     const t0 = totals(items);
     const r1 = (x: number) => Math.round(x * 10) / 10;
-    return { name: batch!.name.trim(), amount, calories: Math.round(t0.calories * k), protein_g: r1(t0.protein_g * k), fiber_g: r1(t0.fiber_g * k), potassium_mg: Math.round(t0.potassium_mg * k) };
+    return { name: batch!.name.trim(), amount, calories: Math.round(t0.calories * k), protein_g: r1(t0.protein_g * k), fiber_g: r1(t0.fiber_g * k), potassium_mg: Math.round(t0.potassium_mg * k), ...scaleExtras(sumExtras(items), k) };
   };
   const servingsText = (n: number) => `${fmtQty(n)} serving${n === 1 ? "" : "s"}`;
   async function saveBatchFavorite() {
@@ -370,6 +370,14 @@ export default function MealLogger({ userId, defaultSlot, goTos, day, isToday, m
                 <p className="-mt-0.5 text-[11px] text-dim">Change the amount (6 oz → 8 oz) and every number below changes with it.</p>
                 <div className="grid grid-cols-4 gap-2">
                   {([["calories", "kcal"], ["protein_g", "protein g"], ["fiber_g", "fiber g"], ["potassium_mg", "K mg"]] as const).map(([k, l]) => (
+                    <label key={k} className="text-[11px] text-dim">{l}
+                      <NumberField value={Number(it[k]) || 0} onChange={(n) => edit(i, k, String(n))} className={`${input} mt-1 px-2 text-sm`} />
+                    </label>
+                  ))}
+                </div>
+                {/* December 10: fats and carbs with their parts. */}
+                <div className="grid grid-cols-3 gap-2">
+                  {([["fat_g", "fat g"], ["sat_fat_g", "saturated g"], ["unsat_fat_g", "unsaturated g"], ["trans_fat_g", "trans g"], ["carbs_g", "carbs g"], ["sugar_g", "sugars g"]] as const).map(([k, l]) => (
                     <label key={k} className="text-[11px] text-dim">{l}
                       <NumberField value={Number(it[k]) || 0} onChange={(n) => edit(i, k, String(n))} className={`${input} mt-1 px-2 text-sm`} />
                     </label>

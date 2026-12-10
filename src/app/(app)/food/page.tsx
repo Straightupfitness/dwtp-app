@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/program";
-import { DAILY_TARGETS, type FoodItem } from "@/lib/food";
+import { DAILY_TARGETS, breakdown, type FoodItem } from "@/lib/food";
+import MacroBreakdown from "@/components/MacroBreakdown";
 import MealLogger, { type GoTo } from "./MealLogger";
 import FoodRules from "./FoodRules";
 import { loadFoodRules, loadMyFoods } from "@/lib/my-foods";
@@ -113,6 +114,7 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
           <Mini label="Fiber" value={sum.fiber} target={DAILY_TARGETS.fiber_g} unit="g" />
           <Mini label="Potassium" value={sum.potassium} target={DAILY_TARGETS.potassium_mg} unit="mg" fmt={k} />
         </div>
+        <MacroBreakdown b={breakdown(meals.flatMap((m) => (m.items as FoodItem[] | null) ?? []))} />
       </div>
 
       <MealLogger key={day} day={day} isToday={isToday} userId={user!.id} defaultSlot={nextSlot} myFoods={myFoods} goTos={(saved ?? []).map((g) => ({ id: g.id, name: g.name, items: g.items as FoodItem[], photo: favPic.get(g.id) ? photoUrls.get(favPic.get(g.id)!) ?? null : null })) as GoTo[]} />
@@ -141,7 +143,7 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
               <p className="mt-1 text-sm leading-snug">{foods(m)}</p>
               {m.note && <p className="mt-1 whitespace-pre-line rounded-lg bg-bg/60 px-2 py-1 text-[13px] italic leading-snug text-[#cfcfcf]">💬 {m.note}</p>}
               <div className="flex items-center justify-between">
-                <p className="text-xs text-[#a8a8a8]">{Math.round(Number(m.protein_g))} g protein · {Math.round(Number(m.fiber_g))} g fiber</p>
+                <p className="text-xs text-[#a8a8a8]">{mealLine(m.items as FoodItem[], Number(m.protein_g), Number(m.fiber_g))}</p>
                 <span className="flex flex-wrap items-center justify-end gap-x-2">
                   {!isToday && <CopyMeal id={m.id} toDay={today} />}
                   <CopyMealTo id={m.id} today={today} from={day} />
@@ -181,6 +183,13 @@ export default async function FoodPage({ searchParams }: { searchParams: Promise
       </Suspense>
     </section>
   );
+}
+
+/** "42 g protein · 18 g fat · 30 g carbs · 9 g fiber" (fat and carbs once the meal has them, December 10). */
+function mealLine(items: FoodItem[] | null, protein: number, fiber: number) {
+  const b = breakdown(items ?? []);
+  const fc = b.withFats ? ` · ${Math.round(b.fat)} g fat · ${Math.round(b.carbs)} g carbs` : "";
+  return `${Math.round(protein)} g protein${fc} · ${Math.round(fiber)} g fiber`;
 }
 
 function Chev({ left = false }: { left?: boolean }) {
