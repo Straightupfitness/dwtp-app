@@ -229,7 +229,12 @@ export default function KpiView({ d }: { d: Data }) {
 
       {edit && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={edit.title}>
-          <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await saveKpi(edit.table, edit.id, edit.f); if (r?.error) setErr(r.error); else setEdit(null); }); }}
+          <form onSubmit={(e) => { e.preventDefault();
+            // December 11 (Michael): Delanie's "paid until" saved as May 30, 2026, before she even signed up, so she looked
+            // unchanged. Catch a wrong year before saving.
+            const f = edit.f as Record<string, unknown>;
+            if (edit.table === "kpi_clients" && f.expires_on && f.started_on && String(f.expires_on) < String(f.started_on)) { setErr(`"Paid until" (${dateNice(String(f.expires_on))}) is before she signed up (${dateNice(String(f.started_on))}). Check the year.`); return; }
+            start(async () => { const r = await saveKpi(edit.table, edit.id, edit.f); if (r?.error) setErr(r.error); else setEdit(null); }); }}
             className="max-h-[90dvh] w-full max-w-lg space-y-2.5 overflow-y-auto rounded-[20px] border border-border bg-[#121212] p-4">
             <div className="flex items-baseline justify-between">
               <h2 className="font-[family-name:var(--font-display)] text-xl uppercase">{edit.title}</h2>
