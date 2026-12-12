@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import KpiView, { type Data } from "./KpiView";
 import SmoothDrawers from "@/components/SmoothDrawers";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,8 @@ export default async function KpisPage() {
   };
   return (
     <section className="mx-auto max-w-6xl space-y-3.5 pb-28">
+      {/* December 12: his Workflowy, on its own page. */}
+      <Link href="/coach/outline" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-[14px] font-semibold">📝 Workflowy <span className="text-dim">›</span></Link>
       {/* November 20: the KPIs and Schedule titles are collapsible (inside KpiView). */}
       {missing ? <p className="rounded-xl border border-[#3a2f12] bg-[#1a150a] p-3 text-[14px] text-[#e7d3a8]">Run the KPIs SQL file in Supabase to turn this on.</p> : <KpiView d={data} />}
       <SmoothDrawers />

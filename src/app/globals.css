@@ -90,3 +90,14 @@ video::cue {
 [data-planner] .text-\[\#7cc9f0\] { color: #0369a1; }
 [data-planner] .text-\[\#ff8a8a\] { color: #c62828; }
 [data-planner] .text-black { color: #000000; }
+
+/* December 12: Workflowy's highlight (bc-) and text (c-) colors on his Workflowy page. */
+[data-planner] mark.colored:not([class*="bc-"]) { background: transparent; }
+[data-planner] mark.bc-yellow { background: #fff59d; } [data-planner] mark.bc-green { background: #c8f2c2; }
+[data-planner] mark.bc-gray { background: #e5e5e5; } [data-planner] mark.bc-orange { background: #ffd8a8; }
+[data-planner] mark.bc-pink { background: #ffd1e8; } [data-planner] mark.bc-blue { background: #cfe5ff; }
+[data-planner] mark.bc-teal { background: #c3f0ec; } [data-planner] mark.bc-red { background: #ffc9c9; }
+[data-planner] mark.bc-purple { background: #e3d5ff; }
+[data-planner] mark.c-red { color: #d32f2f; } [data-planner] mark.c-blue { color: #1565c0; } [data-planner] mark.c-yellow { color: #b28704; }
+[data-planner] mark.c-purple { color: #7b1fa2; } [data-planner] mark.c-green { color: #2e7d32; } [data-planner] mark.c-orange { color: #e65100; }
+[data-planner] mark.c-gray { color: #757575; } [data-planner] mark.c-pink { color: #c2185b; } [data-planner] mark.c-teal { color: #00796b; }
