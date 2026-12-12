@@ -62,3 +62,31 @@ video::cue {
   color: #fff;
   background: rgba(0, 0, 0, 0.72);
 }
+
+/* December 12 (Michael): the planner (Plan of attack, Calendar, Eisenhower matrix) on paper: white background and
+   black text, like Workflowy. Everything inside [data-planner] uses light colors. */
+[data-planner] {
+  --bg: #ffffff; --card: #ffffff; --border: #e2e2e2; --text: #111111; --text-dim: #6b6b6b; --accent: #b86e00;
+  color-scheme: light; color: var(--text);
+}
+[data-planner] .\[color-scheme\:dark\] { color-scheme: light; }
+[data-planner] .bg-\[\#121212\], [data-planner] .bg-\[\#141414\]\/95 { background-color: #ffffff; }
+[data-planner] .bg-\[\#1f1708\] { background-color: #fff6e5; }
+[data-planner] .bg-\[\#2a1f0c\] { background-color: #fff3dc; }
+[data-planner] .text-\[\#d0d0d0\] { color: #333333; }
+[data-planner] .bg-\[\#d0d0d0\] { background-color: #4b4b4b; }      /* outline bullets */
+[data-planner] .bg-\[\#5a5a5a\] { background-color: #bdbdbd; }      /* done bullets */
+[data-planner] .outline-\[\#3a3a3a\] { outline-color: #d9d9d9; }    /* collapsed bullet ring */
+[data-planner] .border-\[\#3a3a3a\] { border-color: #cfcfcf; }
+[data-planner] .hover\:bg-\[\#161616\]:hover { background-color: #f4f4f4; }
+[data-planner] .hover\:bg-white\/\[0\.04\]:hover { background-color: rgb(0 0 0 / 0.04); }
+[data-planner] .active\:bg-\[\#262626\]:active { background-color: #ececec; }
+/* calendar events */
+[data-planner] .bg-\[\#3a1d2e\] { background-color: #ffe4ef; } [data-planner] .text-\[\#ffb3d1\] { color: #9d174d; }
+[data-planner] .bg-\[\#13222e\] { background-color: #e0f2fe; } [data-planner] .text-\[\#9bdcff\] { color: #075985; }
+[data-planner] .bg-\[\#1c1630\] { background-color: #f3efff; } [data-planner] .text-\[\#e4dcff\] { color: #3b2a7a; }
+[data-planner] .bg-\[\#10202b\] { background-color: #e8f6ff; } [data-planner] .text-\[\#cfeaff\] { color: #0c4a6e; }
+[data-planner] .text-\[\#b9a6ff\] { color: #6d4fd6; }
+[data-planner] .text-\[\#7cc9f0\] { color: #0369a1; }
+[data-planner] .text-\[\#ff8a8a\] { color: #c62828; }
+[data-planner] .text-black { color: #000000; }

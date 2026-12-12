@@ -49,6 +49,20 @@ function fieldsFor(t: string): ("weight" | "reps" | "seconds" | "note")[] {
   return [];
 }
 const LABEL = { weight: "lb", reps: "reps", seconds: "time", note: "time / distance" } as const;
+/** December 12: last time's sets in one short line: "45 · 45 · 50 lb" (weights), or reps/times when there's no weight. */
+function lastLine(sets: ({ set_no: number } & SetVals)[]) {
+  const xs = [...sets].sort((a, b) => a.set_no - b.set_no);
+  if (xs.some((x) => x.weight != null)) {
+    const w = xs.map((x) => (x.weight != null ? `${x.weight}${x.reps != null ? ` × ${x.reps}` : ""}` : "–"));
+    return `${w.join(" · ")} lb`;
+  }
+  return xs.map((x) => (x.reps != null ? `${x.reps} reps` : x.seconds != null ? mmss(x.seconds) : "done")).join(" · ");
+}
+function shortDay(when: string) {
+  const d = new Date(when.length === 10 ? `${when}T12:00:00` : when);
+  return Number.isNaN(d.getTime()) ? when : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 function describe(s: SetVals) {
   return [s.weight != null ? `${s.weight} lb` : null, s.reps != null ? `${s.reps} reps` : null, s.seconds != null ? mmss(s.seconds) : null, s.note || null].filter(Boolean).join(" × ");
 }
@@ -329,6 +343,8 @@ export default function Player({ workout, phase, overview, steps: baseSteps, ses
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-medium leading-snug">{s.name}</span>
                     <span className="block text-[12px] text-dim">{summary(s)}</span>
+                    {/* December 12 (Michael): what she lifted last time, before she starts. */}
+                    {s.last.length > 0 && <span className="mt-0.5 block text-[12px] text-[#cfcfcf]">Last time{s.lastWhen ? ` (${shortDay(s.lastWhen)})` : ""}: <b className="font-semibold text-text">{lastLine(s.last)}</b></span>}
                   </span>
                   {stepDone(s) && sessionId && <span className="text-[#22c55e]">✓</span>}
                 </button>

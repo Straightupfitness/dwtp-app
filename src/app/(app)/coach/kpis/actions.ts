@@ -41,7 +41,9 @@ export async function saveKpi(table: KpiTable, id: string | null, data: Record<s
   if (!db) return { error: "Coach only" };
   if (!(table in FIELDS)) return { error: "Unknown table" };
   const row = clean(table, data);
-  if ("name" in FIELDS[table] && !row.name && table !== "kpi_payments") return { error: "Give it a name." };
+  // December 12 (Michael): dragging a client to another time slot saves only slot_id, so only ask for a name when adding
+  // a row or when the name itself is being changed (this was what made the drag bounce back).
+  if ("name" in FIELDS[table] && (!id || "name" in row) && !row.name && table !== "kpi_payments") return { error: "Give it a name." };
   let { error } = id ? await db.from(table).update(row).eq("id", id) : await db.from(table).insert(row);
   // November 29: a newer column whose SQL hasn't run yet (e.g. pay_day before SQL 42): save everything else.
   const col = error?.message.match(/column "?(?:\w+\.)?(\w+)"? (?:of relation "\w+" )?does not exist|Could not find the '(\w+)' column/);
