@@ -1,3 +1,4 @@
+import PlanTabs from "@/components/PlanTabs";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Outline from "./Outline";
@@ -19,7 +20,13 @@ export default async function OutlinePage() {
     rows.push(...((data ?? []) as OItem[]));
     if (!data || data.length < 1000) break;
   }
-  return missing
-    ? <p className="mx-auto max-w-3xl rounded-xl border border-[#3a2f12] bg-[#1a150a] p-3 text-[14px] text-[#e7d3a8]">Run the Workflowy SQL file (supabase/migrations/0064_workflowy.sql) in Supabase to turn this on.</p>
-    : <Outline initial={rows} />;
+  // December 13: part of the Plan tab (Schedule · Workflowy buttons on top).
+  return (
+    <div className="mx-auto max-w-6xl space-y-3">
+      <PlanTabs />
+      {missing
+        ? <p className="mx-auto max-w-3xl rounded-xl border border-[#3a2f12] bg-[#1a150a] p-3 text-[14px] text-[#e7d3a8]">Run the Workflowy SQL file (supabase/migrations/0064_workflowy.sql) in Supabase to turn this on.</p>
+        : <Outline initial={rows} />}
+    </div>
+  );
 }

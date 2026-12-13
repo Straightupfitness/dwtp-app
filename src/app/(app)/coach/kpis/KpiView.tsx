@@ -1,15 +1,14 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
 import { Grip, useDnd } from "@/components/useDnd";
+import BigSection from "@/components/BigSection";
 import { deleteKpi, moveClientToLeads, saveKpi, type KpiTable } from "./actions";
-import { Matrix, usePlan } from "./Planner";
-import type { CalEvent, PlanItem } from "./items";
 
 type Expense = { id: string; name: string; category: "business" | "personal"; amount: number; frequency: "weekly" | "biweekly" | "monthly" | "yearly"; canceling: boolean; notes: string | null; position: number; draw_day?: number | null };
 type Slot = { id: string; name: string; rent: number; plan_2027: number | null; plan_note: string | null; position: number };
 type Client = { id: string; slot_id: string | null; name: string; monthly: number | null; paid_amount: number | null; paid_weeks: number | null; expires_on: string | null; renewal_offer: number | null; notes: string | null; position: number; started_on?: string | null; created_at?: string; pay_day?: number | null };
 type Payment = { id: string; client_id: string | null; name: string; amount: number; paid_on: string; notes: string | null };
-export type Data = { expenses: Expense[]; slots: Slot[]; clients: Client[]; payments: Payment[]; leads: (string | null)[]; today: string; items: PlanItem[]; planReady: boolean; events: CalEvent[] };
+export type Data = { expenses: Expense[]; slots: Slot[]; clients: Client[]; payments: Payment[]; leads: (string | null)[]; today: string };
 
 const n = (x: unknown) => Number(x ?? 0) || 0;
 const money = (x: number) => `${x < 0 ? "−" : ""}$${Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) % 1 ? 2 : 0, minimumFractionDigits: Math.abs(x) % 1 ? 2 : 0 })}`;
@@ -38,13 +37,11 @@ export default function KpiView({ d }: { d: Data }) {
   const [sure, setSure] = useState(false);
   const [moveSure, setMoveSure] = useState(false);
   const [pending, start] = useTransition();
-  const plan = usePlan(d.items);
   const [expSort, setExpSort] = useState<{ by: "cost" | "az" | "day"; dir: 1 | -1 }>({ by: "cost", dir: 1 });
   // November 29 (Michael): sort clients by name, payment date (day of the month) or amount. Tap again to flip.
   // November 29 (Michael): both client lists share the same columns; tap a column title to sort (tap again to flip).
   const [cSort, setCSort] = useState<{ by: SortBy; dir: 1 | -1 }>({ by: "amount", dir: 1 });
   const sortBy = (by: SortBy) => setCSort((cur) => ({ by, dir: cur.by === by ? (cur.dir === 1 ? -1 : 1) : 1 }));
-  const planReady = d.planReady;
 
   // November 19: drag a client to another time slot. Shown right away; saved in the background.
   const [moved, setMoved] = useState<Record<string, string>>({});
@@ -223,11 +220,7 @@ export default function KpiView({ d }: { d: Data }) {
 
       </BigSection>
 
-      {/* November 20: Schedule (the calendar, then the Eisenhower matrix). */}
-      <BigSection eyebrow="Your week" title="Schedule">
-        {planReady ? <Matrix plan={plan} events={d.events} />
-          : <p className="rounded-xl border border-[#3a2f12] bg-[#1a150a] p-3 text-[14px] text-[#e7d3a8]">Run the 32 KPI planner SQL file in Supabase to turn on the Eisenhower matrix.</p>}
-      </BigSection>
+      {/* December 13: the Schedule (plan of attack, calendar, Eisenhower matrix) moved to the Plan tab. */}
 
       {edit && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={edit.title}>
@@ -382,17 +375,3 @@ function Summary({ label, icon, big, stats = [], children, tone }: { label: stri
 }
 
 /** November 20: a big collapsible title (KPIs, Schedule), in the same style as the page title. */
-function BigSection({ eyebrow, title, children }: { eyebrow: string; title: string; children: React.ReactNode }) {
-  return (
-    <details open data-drawer className="group/big">
-      <summary className="flex cursor-pointer list-none items-end gap-2 pb-1">
-        <span>
-          <span className="block text-[11px] uppercase tracking-[0.15em] text-accent">{eyebrow}</span>
-          <span className="mt-1 block font-[family-name:var(--font-display)] text-[30px] font-semibold uppercase leading-none">{title}</span>
-        </span>
-        <span className="pb-0.5 text-[22px] text-dim transition group-open/big:rotate-180">⌄</span>
-      </summary>
-      <div className="mt-3 space-y-4">{children}</div>
-    </details>
-  );
-}

@@ -111,7 +111,7 @@ async function remindDates() {
   const when = soon.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
   for (const e of due) {
     const what = `${e.icon ? `${e.icon} ` : ""}${e.title}`;
-    await notify(ids, { title: `${what} in 2 days`, body: `${when}${e.note ? ` · ${e.note}` : ""}`, url: "/coach/kpis", dedupeKey: `date:${e.id}:${soon.getUTCFullYear()}` });
+    await notify(ids, { title: `${what} in 2 days`, body: `${when}${e.note ? ` · ${e.note}` : ""}`, url: "/coach/plan", dedupeKey: `date:${e.id}:${soon.getUTCFullYear()}` });
   }
   return due.length;
 }

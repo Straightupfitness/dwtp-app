@@ -45,7 +45,7 @@ export async function GET(req: Request) {
       await notify(ids, {
         title: `${e.icon ? `${e.icon} ` : ""}${e.title} ${when === "now" ? "is starting" : when}`,
         body: `${k === 0 ? "Today" : k === 1 ? "Tomorrow" : new Date(date + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })} at ${time(e.start_min!)}${e.note ? ` · ${e.note}` : ""}`,
-        url: "/coach/kpis",
+        url: "/coach/plan",
         dedupeKey: `event:${e.id}:${date}:${e.start_min}:${e.remind_min}`,
       });
       sent++;

@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect } from "react";
-import { usePathname } from "next/navigation";
-import { IconClients, IconKpis, IconLeads, IconCommunity, IconFood, IconLessons, IconToday, IconWorkouts, IconCalendar } from "./Icons";
+import { usePathname, useRouter } from "next/navigation";
+import { IconClients, IconKpis, IconLeads, IconCommunity, IconFood, IconToday, IconWorkouts, IconCalendar, IconPlan } from "./Icons";
 
 // Order set by Michael (October 28); Circles moved into Progress (October 29). Workouts took FAQ's place in the bar (October 28); FAQ lives in the top bar now.
 const CLIENT = [
@@ -15,16 +15,18 @@ const CLIENT = [
 ];
 const COACH = [
   { href: "/coach/kpis", label: "KPIs", Icon: IconKpis }, // November 17: left of Leads
+  { href: "/coach/plan", label: "Plan", Icon: IconPlan }, // December 13: schedule, Eisenhower matrix, Workflowy
   { href: "/coach/leads", label: "Leads", Icon: IconLeads }, // November 15: left of Clients
   { href: "/coach", label: "Clients", Icon: IconClients },
   // November 7: no Today tab for Michael. Today is her screen; he lands on Clients (use "See her app" to see hers).
-  { href: "/coach/workouts", label: "Workouts", Icon: IconWorkouts }, // November 19: his whole library, not one client's week
-  { href: "/coach/program", label: "Program", Icon: IconLessons }, // November 19: the flow chart, every lesson and every circle
+  // December 13: Workouts (his library) and Program (flow chart, lessons, circles) share the Training tab.
+  { href: "/coach/training", label: "Training", Icon: IconWorkouts },
   { href: "/community", label: "Community", Icon: IconCommunity },
 ];
 
 export default function BottomNav({ coach = false }: { coach?: boolean }) {
   const path = usePathname();
+  const router = useRouter();
   // Count screens she has opened in this session, so Back knows there's somewhere in the app to go back to.
   useEffect(() => {
     try { sessionStorage.setItem("dwtp:screens", String(Number(sessionStorage.getItem("dwtp:screens") ?? 0) + 1)); } catch {}
@@ -41,7 +43,8 @@ export default function BottomNav({ coach = false }: { coach?: boolean }) {
   }, []);
   const tabs = coach ? COACH : CLIENT;
   // Circles and progress live on Today now (November 23); lessons live in the Calendar.
-  const here = coach ? path : path.startsWith("/circles") || path.startsWith("/progress") ? "/today" : path.startsWith("/lessons") ? "/calendar" : path;
+  // December 13: Workflowy lights up Plan; the old Workouts and Program pages light up Training.
+  const here = coach ? (path.startsWith("/coach/outline") ? "/coach/plan" : path.startsWith("/coach/workouts") || path.startsWith("/coach/program") ? "/coach/training" : path) : path.startsWith("/circles") || path.startsWith("/progress") ? "/today" : path.startsWith("/lessons") ? "/calendar" : path;
   const active = tabs.filter((t) => here.startsWith(t.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
@@ -49,6 +52,13 @@ export default function BottomNav({ coach = false }: { coach?: boolean }) {
         {tabs.map(({ href, label, Icon }) => (
           <li key={href}>
             <Link href={href} aria-current={active === href ? "page" : undefined}
+              onClick={(e) => {
+                // December 13: Plan opens on whichever of its pages he used last (Schedule or Workflowy).
+                if (href !== "/coach/plan" || active === href) return;
+                let last: string | null = null;
+                try { last = localStorage.getItem("dwtp-plan-tab"); } catch {}
+                if (last && last !== href && last.startsWith("/coach/")) { e.preventDefault(); router.push(last); }
+              }}
               className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${active === href ? "text-accent" : "text-dim"}`}>
               <Icon />{label}
             </Link>
