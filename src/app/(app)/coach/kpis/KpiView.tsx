@@ -7,7 +7,7 @@ import type { CalEvent, PlanItem } from "./items";
 
 type Expense = { id: string; name: string; category: "business" | "personal"; amount: number; frequency: "weekly" | "biweekly" | "monthly" | "yearly"; canceling: boolean; notes: string | null; position: number; draw_day?: number | null };
 type Slot = { id: string; name: string; rent: number; plan_2027: number | null; plan_note: string | null; position: number };
-type Client = { id: string; slot_id: string | null; name: string; monthly: number; paid_amount: number | null; paid_weeks: number | null; expires_on: string | null; renewal_offer: number | null; notes: string | null; position: number; started_on?: string | null; created_at?: string; pay_day?: number | null };
+type Client = { id: string; slot_id: string | null; name: string; monthly: number | null; paid_amount: number | null; paid_weeks: number | null; expires_on: string | null; renewal_offer: number | null; notes: string | null; position: number; started_on?: string | null; created_at?: string; pay_day?: number | null };
 type Payment = { id: string; client_id: string | null; name: string; amount: number; paid_on: string; notes: string | null };
 export type Data = { expenses: Expense[]; slots: Slot[]; clients: Client[]; payments: Payment[]; leads: (string | null)[]; today: string; items: PlanItem[]; planReady: boolean; events: CalEvent[] };
 
@@ -78,7 +78,9 @@ export default function KpiView({ d }: { d: Data }) {
       const start = startOf(c);
       const running = !!c.paid_amount && (!c.expires_on || c.expires_on >= d.today);
       const months = c.paid_weeks ? c.paid_weeks / (52 / 12) : start && c.expires_on ? Math.max(1, monthsBetween(start, c.expires_on)) : null;
-      const spread = running && months ? n(c.paid_amount) / months : 0;
+      // December 13 (Michael): a 0 typed in "Pays per month" means count $0 (that money is already spent); blank spreads it.
+      const zeroed = c.monthly !== null && c.monthly !== undefined && String(c.monthly) !== "" && n(c.monthly) === 0;
+      const spread = running && months && !zeroed ? n(c.paid_amount) / months : 0;
       return { c, start, running, months, perMonth: n(c.monthly) + spread };
     });
     const onIncome = onList.reduce((a, x) => a + x.perMonth, 0);
@@ -116,7 +118,7 @@ export default function KpiView({ d }: { d: Data }) {
     kpi_clients: [
       { k: "name", label: "Name", kind: "text", wide: true },
       { k: "slot_id", label: "Time slot", kind: "select", options: slotOptions },
-      { k: "monthly", label: "Pays per month ($)", kind: "num" },
+      { k: "monthly", label: "Pays per month ($) · paid in full: blank = spread over the weeks, 0 = count $0", kind: "num" },
       { k: "pay_day", label: "Payment goes through on (day of the month, 1–31)", kind: "num" },
       { k: "paid_amount", label: "Paid in full ($)", kind: "num" },
       { k: "paid_weeks", label: "…for how many weeks", kind: "num" },

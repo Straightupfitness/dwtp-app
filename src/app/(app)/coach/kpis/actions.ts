@@ -28,7 +28,7 @@ function clean(table: KpiTable, data: Record<string, unknown>) {
     else if (kind === "num" || kind === "int") {
       const s = String(v ?? "").replace(/[$,\s]/g, "");
       const n = s === "" ? null : Number(s);
-      out[k] = n === null || Number.isNaN(n) ? (k === "amount" || k === "monthly" || k === "rent" ? 0 : null) : kind === "int" ? Math.round(n) : n;
+      out[k] = n === null || Number.isNaN(n) ? (k === "amount" || k === "rent" ? 0 : null) : kind === "int" ? Math.round(n) : n;
     } else if (kind === "date") out[k] = /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) ? v : null;
     else out[k] = String(v ?? "").trim().slice(0, 2000) || null;
   }
@@ -45,6 +45,11 @@ export async function saveKpi(table: KpiTable, id: string | null, data: Record<s
   // a row or when the name itself is being changed (this was what made the drag bounce back).
   if ("name" in FIELDS[table] && (!id || "name" in row) && !row.name && table !== "kpi_payments") return { error: "Give it a name." };
   let { error } = id ? await db.from(table).update(row).eq("id", id) : await db.from(table).insert(row);
+  // December 13: blank "Pays per month" is saved as empty (SQL 0065). Before that SQL runs, save it as 0 like before.
+  if (error && /null value in column "monthly"/.test(error.message) && table === "kpi_clients") {
+    row.monthly = 0;
+    ({ error } = id ? await db.from(table).update(row).eq("id", id) : await db.from(table).insert(row));
+  }
   // November 29: a newer column whose SQL hasn't run yet (e.g. pay_day before SQL 42): save everything else.
   const col = error?.message.match(/column "?(?:\w+\.)?(\w+)"? (?:of relation "\w+" )?does not exist|Could not find the '(\w+)' column/);
   const missingCol = col?.[1] ?? col?.[2];
