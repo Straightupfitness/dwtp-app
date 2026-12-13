@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 import PlanView from "./PlanView";
 import Outline from "../outline/Outline";
 import FlowView from "../flowcharts/FlowView";
@@ -46,11 +47,24 @@ function Schedule() {
   if (err) return <Note t={err} />;
   return data ? <PlanView items={data.items} events={data.events} /> : <Loading />;
 }
+type Packed = [string, string | null, string, string | null, number, boolean, boolean][];
+/** Workflowy straight from the database (one call, SQL 0068), skipping the app's server; falls back to the server. */
 function Workflowy() {
-  const { data, err } = useJson<{ rows?: OItem[]; packed?: [string, string | null, string, string | null, number, boolean, boolean][] }>("/api/coach/outline");
-  const rows = useMemo(() => data?.rows ?? data?.packed?.map(([id, parent_id, text, note, position, done, collapsed]) => ({ id, parent_id, text, note, position, done, collapsed })) ?? null, [data]);
-  if (err) return <Note t={err} />;
-  return rows ? <Outline initial={rows} embedded /> : <Loading />;
+  const [st, setSt] = useState<{ rows: OItem[] | null; err: string }>({ rows: null, err: "" });
+  useEffect(() => {
+    let on = true;
+    const unpack = (p: Packed) => p.map(([id, parent_id, text, note, position, done, collapsed]) => ({ id, parent_id, text, note, position, done, collapsed }));
+    (async () => {
+      const { data, error } = await createClient().rpc("outline_dump");
+      if (!error && typeof data === "string") return unpack(JSON.parse(data) as Packed);
+      const j = await (await fetch("/api/coach/outline")).json();
+      if (j.error) throw new Error(j.error);
+      return (j.rows as OItem[]) ?? unpack(j.packed as Packed);
+    })().then((rows) => { if (on) setSt({ rows, err: "" }); }).catch((e) => { if (on) setSt({ rows: null, err: e instanceof Error ? e.message : String(e) }); });
+    return () => { on = false; };
+  }, []);
+  if (st.err) return <Note t={st.err} />;
+  return st.rows ? <Outline initial={st.rows} embedded /> : <Loading />;
 }
 function Flowcharts() {
   const [c, setC] = useState<string | null>(null);
