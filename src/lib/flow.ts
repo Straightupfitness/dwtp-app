@@ -3,9 +3,63 @@
  * Bubbl.us exports have no positions, so bubbles are laid out here (top to bottom, in layers) and he can drag them.
  */
 
-export type FlowNode = { id: string; chart_id: string; html: string; bg: string | null; fg: string | null; x: number; y: number };
-export type FlowEdge = { id: string; chart_id: string; from_id: string; to_id: string };
-export type FlowChart = { id: string; name: string; source: string | null; position: number };
+export type NodeKind = "box" | "ellipse" | "sticky" | "text" | "image" | "doc";
+export type FlowNode = {
+  id: string; chart_id: string; html: string; bg: string | null; fg: string | null; x: number; y: number;
+  // December 13: free-form boards (his Miro board). Bubbl bubbles leave these empty.
+  kind?: NodeKind | null; w?: number | null; h?: number | null; z?: number | null; font?: string | null; font_size?: number | null;
+  align?: string | null; valign?: string | null; stroke?: string | null; stroke_w?: number | null; dash?: boolean | null;
+  radius?: number | null; rotation?: number | null; img?: string | null;
+};
+export type Side = "top" | "bottom" | "left" | "right";
+export type FlowEdge = {
+  id: string; chart_id: string; from_id: string; to_id: string;
+  label?: string | null; from_side?: Side | null; to_side?: Side | null; color?: string | null; width?: number | null; dash?: boolean | null; arrow?: string | null;
+};
+export type FlowChart = { id: string; name: string; source: string | null; position: number; kind?: string | null };
+
+/**
+ * Board text keeps Miro's formatting: paragraphs, bold/italic/underline/strike, links, lists and colored text.
+ * Only a color and a background color are kept from a style.
+ */
+export function cleanBoardHtml(s: string) {
+  return String(s ?? "")
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(\/?)strong\b[^>]*>/gi, "<$1b>").replace(/<(\/?)em\b[^>]*>/gi, "<$1i>")
+    .replace(/<span\s[^>]*style="([^"]*)"[^>]*>/gi, (_m, st: string) => {
+      const keep = st.split(";").map((d) => d.trim()).filter((d) => /^(color|background-color)\s*:\s*(rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)|#[0-9a-f]{3,8}|transparent)$/i.test(d));
+      return keep.length ? `<span style="${keep.join(";")}">` : "<span>";
+    })
+    .replace(/<(b|i|u|s|p|ul|ol|li)\s[^>]*>/gi, "<$1>")
+    .replace(/<br\s*\/?>/gi, "<br>")
+    .replace(/<a\s[^>]*href="((?:https?:|mailto:)[^"]*)"[^>]*>/gi, '<a href="$1" target="_blank" rel="noreferrer">')
+    .replace(/<(?!\/?(?:b|i|u|s|p|ul|ol|li|span)>|span style="[^"<>]*">|br>|a href="(?:https?:|mailto:)[^"]*" target="_blank" rel="noreferrer">|\/a>)[^>]*>/gi, "")
+    .slice(0, 60000);
+}
+
+/** A Miro doc (markdown) as simple HTML: headings, bullets, bold. */
+export function docToHtml(md: string) {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\\([_*#\-])/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*]+)\*/g, "<i>$1</i>");
+  let out = "", list = false;
+  for (const raw of md.split("\n")) {
+    const l = raw.trimEnd();
+    const li = l.match(/^\s*[-*]\s+(.*)$/);
+    if (li) { if (!list) { out += "<ul>"; list = true; } out += `<li>${esc(li[1])}</li>`; continue; }
+    if (list) { out += "</ul>"; list = false; }
+    const hd = l.match(/^#{1,6}\s+(.*)$/);
+    if (hd) out += `<p><b>${esc(hd[1])}</b></p>`;
+    else if (l.trim()) out += `<p>${esc(l)}</p>`;
+  }
+  return cleanBoardHtml(out + (list ? "</ul>" : ""));
+}
+
+/** Miro's sticky-note colors. */
+export const STICKY: Record<string, string> = {
+  light_yellow: "#fff9b1", yellow: "#f5d128", orange: "#ff9d48", light_green: "#d5f692", green: "#c9df56", dark_green: "#93d275",
+  cyan: "#67c6c0", light_pink: "#ffcee0", pink: "#ea94bb", violet: "#c6a2d2", red: "#f0939d", light_blue: "#a6ccf5", blue: "#6cd8fa",
+  dark_blue: "#9ea9ff", gray: "#e6e6e6", black: "#000000",
+};
 
 /** Keep only the tags above (works on the server too: no DOM). */
 export function cleanFlowHtml(s: string) {
