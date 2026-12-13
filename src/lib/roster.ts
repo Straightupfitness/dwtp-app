@@ -14,13 +14,13 @@ import { daysFor } from "./workouts";
 import { DAILY_TARGETS } from "./food";
 
 const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
-/** Every row, 1,000 at a time (Supabase returns at most 1,000 per request). */
+/** Every row, 1,000 at a time (Supabase returns at most 1,000 per request). December 13: two pages at once. */
 async function all<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null }>) {
   const out: T[] = [];
-  for (let from = 0; from < 50000; from += 1000) {
-    const { data } = await page(from, from + 999);
-    out.push(...(data ?? []));
-    if ((data ?? []).length < 1000) break;
+  for (let from = 0; from < 50000; from += 2000) {
+    const [a, b] = await Promise.all([page(from, from + 999), page(from + 1000, from + 1999)]);
+    out.push(...(a.data ?? []), ...(b.data ?? []));
+    if ((a.data ?? []).length < 1000 || (b.data ?? []).length < 1000) break;
   }
   return out;
 }
@@ -63,7 +63,8 @@ export async function loadRoster(supabase: SupabaseClient): Promise<RosterRow[]>
   if (!ids.length) return [];
   const since = addDays(todayIn("America/Los_Angeles"), -10);
 
-  const [weights, food, steps, water, { data: targets }, checkins, sessions, { data: cps }, { data: phases }, seen] = await Promise.all([
+  // December 13: everything at once (one wait instead of seven in a row).
+  const [weights, food, steps, water, { data: targets }, checkins, sessions, { data: cps }, { data: phases }, [seen, seenWeeks], msgs, { data: ph }, texted, { data: bps }, bad] = await Promise.all([
     all<{ client_id: string; log_date: string; weight_lbs: number }>((a, b) => supabase.from("weight_logs").select("client_id, log_date, weight_lbs").in("client_id", ids).gte("log_date", addDays(since, -110)).order("log_date", { ascending: false }).range(a, b)),
     all<{ client_id: string; eaten_at: string; calories: number | null; protein_g: number | null; fiber_g: number | null; potassium_mg: number | null }>((a, b) => supabase.from("food_logs").select("client_id, eaten_at, calories, protein_g, fiber_g, potassium_mg").in("client_id", ids).gte("eaten_at", addDays(since, -1) + "T00:00:00Z").order("eaten_at").range(a, b)),
     all<{ client_id: string; day: string; steps: number | null }>((a, b) => supabase.from("health_days").select("client_id, day, steps").in("client_id", ids).gte("day", since).order("day").range(a, b)),
@@ -73,12 +74,20 @@ export async function loadRoster(supabase: SupabaseClient): Promise<RosterRow[]>
     all<{ client_id: string; program_week: number }>((a, b) => supabase.from("workout_sessions").select("client_id, program_week, workouts!inner(kind)").in("client_id", ids).not("completed_at", "is", null).eq("workouts.kind", "strength").order("started_at").range(a, b)),
     supabase.from("cp_totals").select("client_id, this_week").in("client_id", ids),
     supabase.from("program_phases").select("program, weeks, first_week, phase_workouts(day, from_week, to_week, workouts(kind))"),
-    lastSeenMap(),
+    lastSeenMap().then(async (seen) => {
+      let weeks = new Map<string, SeenWeek>();
+      try { weeks = await loadSeen(adminClient(), list.map((c) => ({ id: c.id, timezone: c.timezone, lastSeen: seen.get(c.id) ?? null }))); } catch { /* no service key locally */ }
+      return [seen, weeks] as const;
+    }),
+    // November 26: who reached out last. Messages from the last 120 days; his texts need SQL 41 (profiles.last_texted_at).
+    all<{ client_id: string; sender_id: string; created_at: string }>((a, b) => supabase.from("messages").select("client_id, sender_id, created_at")
+      .in("client_id", ids).gte("created_at", addDays(since, -110) + "T00:00:00Z").order("created_at", { ascending: false }).range(a, b)).catch(() => []),
+    supabase.from("profiles").select("id, phone").in("id", ids),
+    supabase.from("profiles").select("id, last_texted_at").in("id", ids),
+    // November 11: who has done her Driven Woman Blueprint (an old pre-November 10 assessment doesn't count).
+    supabase.from("assessments").select("client_id, submitted_at, answers").in("client_id", ids),
+    loadBadWeeksFor(supabase, ids),
   ]);
-  // November 11: who has done her Driven Woman Blueprint (an old pre-November 10 assessment doesn't count).
-  // November 26: who reached out last. Messages from the last 120 days; his texts need SQL 41 (profiles.last_texted_at).
-  const msgs = await all<{ client_id: string; sender_id: string; created_at: string }>((a, b) => supabase.from("messages").select("client_id, sender_id, created_at")
-    .in("client_id", ids).gte("created_at", addDays(since, -110) + "T00:00:00Z").order("created_at", { ascending: false }).range(a, b)).catch(() => []);
   const heard = new Map<string, string>(), reached = new Map<string, string>();
   const later = (m: Map<string, string>, id: string, t: string | null | undefined) => { if (t && (!m.has(id) || t > m.get(id)!)) m.set(id, t); };
   for (const m of msgs) later(m.sender_id === m.client_id ? heard : reached, m.client_id, m.created_at);
@@ -87,10 +96,9 @@ export async function loadRoster(supabase: SupabaseClient): Promise<RosterRow[]>
     for (const rp of (Array.isArray(c.checkin_replies) ? c.checkin_replies : c.checkin_replies ? [c.checkin_replies] : []) as { sent_at: string | null }[]) later(reached, c.client_id, rp.sent_at);
   }
   const phoneOf = new Map<string, string | null>();
-  { const { data: ph } = await supabase.from("profiles").select("id, phone").in("id", ids); for (const x of ph ?? []) phoneOf.set(x.id as string, (x.phone as string | null) ?? null); }
-  { const { data: tx, error } = await supabase.from("profiles").select("id, last_texted_at").in("id", ids); if (!error) for (const x of tx ?? []) later(reached, x.id as string, x.last_texted_at as string | null); }
+  for (const x of ph ?? []) phoneOf.set(x.id as string, (x.phone as string | null) ?? null);
+  if (!texted.error) for (const x of texted.data ?? []) later(reached, x.id as string, x.last_texted_at as string | null);
 
-  const { data: bps } = await supabase.from("assessments").select("client_id, submitted_at, answers").in("client_id", ids);
   const bpOf = new Map((bps ?? []).map((b) => [b.client_id as string, blueprintDone(b.submitted_at as string | null) ? "done" as const : Object.keys((b.answers as object) ?? {}).some((k) => k !== "previous") && !b.submitted_at ? "started" as const : "not-started" as const]));
 
   type PW = { day: number | null; from_week: number | null; to_week: number | null; workouts: { kind: string } | null };
@@ -104,9 +112,6 @@ export async function loadRoster(supabase: SupabaseClient): Promise<RosterRow[]>
   };
 
   const now = Date.now();
-  const bad = await loadBadWeeksFor(supabase, ids);
-  let seenWeeks = new Map<string, SeenWeek>();
-  try { seenWeeks = await loadSeen(adminClient(), list.map((c) => ({ id: c.id, timezone: c.timezone, lastSeen: seen.get(c.id) ?? null }))); } catch { /* no service key locally */ }
   return list.map((c) => {
     const tz = c.timezone ?? "America/Los_Angeles";
     const today = todayIn(tz), yesterday = addDays(today, -1);
@@ -202,12 +207,17 @@ async function lastSeenMap() {
   const out = new Map<string, string>();
   try {
     const db = adminClient();
-    for (let page = 1; page <= 10; page++) {
-      const { data } = await db.auth.admin.listUsers({ page, perPage: 1000 });
-      for (const u of data?.users ?? []) if (u.last_sign_in_at) out.set(u.id, u.last_sign_in_at);
-      if ((data?.users?.length ?? 0) < 1000) break;
+    // December 13: sign-ins and the app's own record at the same time.
+    const [{ data }, { data: seen, error }] = await Promise.all([
+      db.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+      db.from("profiles").select("id, last_seen_at").not("last_seen_at", "is", null),
+    ]);
+    for (const u of data?.users ?? []) if (u.last_sign_in_at) out.set(u.id, u.last_sign_in_at);
+    for (let page = 2; page <= 10 && (data?.users?.length ?? 0) >= 1000; page++) {
+      const { data: more } = await db.auth.admin.listUsers({ page, perPage: 1000 });
+      for (const u of more?.users ?? []) if (u.last_sign_in_at) out.set(u.id, u.last_sign_in_at);
+      if ((more?.users?.length ?? 0) < 1000) break;
     }
-    const { data: seen, error } = await db.from("profiles").select("id, last_seen_at").not("last_seen_at", "is", null);
     if (!error) for (const s of seen ?? []) { const was = out.get(s.id); if (!was || s.last_seen_at > was) out.set(s.id, s.last_seen_at); }
   } catch { /* no service key locally */ }
   return out;
