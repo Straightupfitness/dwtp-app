@@ -2,7 +2,7 @@ import { supabaseKey, supabaseUrl } from "@/lib/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/welcome", "/api/webhooks", "/api/cron", "/api/health/sync", "/sw.js", "/manifest.webmanifest", "/brand", "/sounds"];
+const PUBLIC_PATHS = ["/login", "/auth", "/welcome", "/buy", "/api/pay", "/api/webhooks", "/api/cron", "/api/health/sync", "/sw.js", "/manifest.webmanifest", "/brand", "/sounds"];
 
 // The path, for the server: Michael's "see her app" view applies to her pages, never to /coach (November 2).
 const withPath = (request: NextRequest) => {
