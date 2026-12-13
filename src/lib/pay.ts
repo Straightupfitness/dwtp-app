@@ -79,8 +79,11 @@ export async function confirmStripe(order: CheckoutOrder, sessionId?: string) {
   if (session.client_reference_id !== order.id) return order;
   if (sessionId && order.provider_ref !== sessionId) await adminClient().from("checkout_orders").update({ provider: "stripe", provider_ref: sessionId }).eq("id", order.id);
   if (session.status !== "complete" || !["paid", "no_payment_required"].includes(session.payment_status)) return order;
-  const pm = (typeof session.payment_intent === "object" ? session.payment_intent?.payment_method
+  let pm = (typeof session.payment_intent === "object" ? session.payment_intent?.payment_method
     : typeof session.subscription === "object" ? session.subscription?.default_payment_method : null) as Stripe.PaymentMethod | null;
+  // Monthly: Stripe may keep the card on the customer instead of the subscription.
+  const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
+  if (!pm?.type && customerId) pm = (await s.customers.listPaymentMethods(customerId, { limit: 1 }).catch(() => null))?.data[0] ?? null;
   // Monthly with a set number of payments: stop after the last one.
   const link = order.link_id ? (await adminClient().from("checkout_links").select("*").eq("id", order.link_id).maybeSingle()).data as CheckoutLink | null : null;
   if (link?.kind === "monthly" && link.payments && typeof session.subscription === "object" && session.subscription && !session.subscription.cancel_at) {
