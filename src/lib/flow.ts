@@ -16,6 +16,7 @@ export function cleanFlowHtml(s: string) {
     .replace(/<br\s*\/?>/gi, "<br>")
     .replace(/<a\s[^>]*href="((?:https?:|mailto:)[^"]*)"[^>]*>/gi, '<a href="$1" target="_blank" rel="noreferrer">')
     .replace(/<(?!\/?(?:b|i|u|ul|li)>|br>|a href="(?:https?:|mailto:)[^"]*" target="_blank" rel="noreferrer">|\/a>)[^>]*>/gi, "")
+    .replace(/<(b|i|u)>((?:\s|<br>)*)<\/\1>/g, "$2")
     .replace(/(<br>\s*){3,}/g, "<br><br>")
     .replace(/^(\s|<br>)+|(\s|<br>)+$/g, "")
     .slice(0, 30000);
