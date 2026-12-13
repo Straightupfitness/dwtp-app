@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import PlanView from "./PlanView";
 import Outline from "../outline/Outline";
 import FlowView from "../flowcharts/FlowView";
@@ -47,9 +47,10 @@ function Schedule() {
   return data ? <PlanView items={data.items} events={data.events} /> : <Loading />;
 }
 function Workflowy() {
-  const { data, err } = useJson<{ rows: OItem[] }>("/api/coach/outline");
+  const { data, err } = useJson<{ rows?: OItem[]; packed?: [string, string | null, string, string | null, number, boolean, boolean][] }>("/api/coach/outline");
+  const rows = useMemo(() => data?.rows ?? data?.packed?.map(([id, parent_id, text, note, position, done, collapsed]) => ({ id, parent_id, text, note, position, done, collapsed })) ?? null, [data]);
   if (err) return <Note t={err} />;
-  return data ? <Outline initial={data.rows} embedded /> : <Loading />;
+  return rows ? <Outline initial={rows} embedded /> : <Loading />;
 }
 function Flowcharts() {
   const [c, setC] = useState<string | null>(null);
