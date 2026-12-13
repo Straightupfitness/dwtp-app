@@ -45,22 +45,28 @@ function boundsOf(src: Record<string, FlowNode>) {
   return x0 === Infinity ? { x0: 0, y0: 0, x1: 1000, y1: 800 } : { x0, y0, x1, y1 };
 }
 
-const NodeView = memo(function NodeView({ n, selected, editing, connecting, onDown, onEdited }: {
-  n: FlowNode; selected: boolean; editing: boolean; connecting: boolean;
+const NodeView = memo(function NodeView({ n, selected, editing, connecting, fontsReady, onDown, onEdited }: {
+  n: FlowNode; selected: boolean; editing: boolean; connecting: boolean; fontsReady: boolean;
   onDown: (e: React.PointerEvent, id: string, handle?: boolean) => void; onEdited: (id: string, html: string) => void;
 }) {
   const g = geo(n);
   const text = useRef<HTMLDivElement>(null);
   const isDoc = n.kind === "doc" && n.html.startsWith("MD:");
   const html = isDoc ? docToHtml(n.html.slice(3)) : n.html;
-  // Sticky notes with no set size shrink their text to fit, like Miro.
+  // Text shrinks to fit its box, like Miro (sticky notes with no set size start big).
+  const pad = n.kind === "text" ? 0 : Math.max(4, Math.min(g.w, g.h) * 0.07);
   useLayoutEffect(() => {
-    const el = text.current;
-    if (!el || n.kind !== "sticky" || n.font_size) return;
-    let lo = 8, hi = Math.max(12, g.h / 2);
-    for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; el.style.fontSize = `${mid}px`; if (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) lo = mid; else hi = mid; }
+    const el = text.current, box = el?.parentElement;
+    if (!el || !box || !n.kind || n.kind === "image" || n.kind === "doc" || editing) return;
+    const availH = box.clientHeight - 2 * pad;
+    const fits = () => el.scrollHeight <= availH + 1 && el.scrollWidth <= el.clientWidth + 1;
+    const max = n.font_size ?? Math.max(12, g.h / 2);
+    el.style.fontSize = `${max}px`;
+    if (fits()) return;
+    let lo = 4, hi = max;
+    for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; el.style.fontSize = `${mid}px`; if (fits()) lo = mid; else hi = mid; }
     el.style.fontSize = `${lo}px`;
-  }, [n.kind, n.font_size, html, g.w, g.h]);
+  }, [n.kind, n.font_size, n.font, html, g.w, g.h, pad, editing, fontsReady]);
   useEffect(() => { if (editing && text.current) { text.current.focus(); const r = document.createRange(); r.selectNodeContents(text.current); r.collapse(false); const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); } }, [editing]);
 
   const outline = selected ? "0 0 0 3px #2563eb" : connecting ? "0 0 0 3px #f59e0b" : undefined;
@@ -88,14 +94,15 @@ const NodeView = memo(function NodeView({ n, selected, editing, connecting, onDo
     );
   }
   const fs = n.font_size ?? (n.kind === "sticky" ? undefined : 24);
-  const pad = n.kind === "text" ? 0 : Math.max(4, Math.min(g.w, g.h) * 0.07);
   const just = n.valign === "middle" ? "center" : n.valign === "bottom" ? "flex-end" : "flex-start";
   return (
     <div data-node onPointerDown={(e) => onDown(e, n.id)} onDoubleClick={() => onEdited(n.id, "\u0000edit")} className="absolute flex select-none flex-col"
       style={{
         ...base, justifyContent: just, padding: pad,
         background: n.bg ?? "transparent", color: n.fg ?? "#1a1a1a",
-        border: n.stroke && n.stroke_w ? `${n.stroke_w}px ${n.dash ? "dashed" : "solid"} ${n.stroke}` : undefined,
+        // Miro draws the outline on the edge (half in, half out), so it doesn't eat into the text space.
+        outline: n.stroke && n.stroke_w ? `${n.stroke_w}px ${n.dash ? "dashed" : "solid"} ${n.stroke}` : undefined,
+        outlineOffset: n.stroke_w ? -n.stroke_w / 2 : undefined,
         borderRadius: n.kind === "ellipse" ? "50%" : n.radius ? Math.min(n.radius, g.h / 2) : n.kind === "doc" ? 6 : 0,
         boxShadow: [n.kind === "sticky" ? "0 4px 10px rgba(0,0,0,.15)" : "", outline ?? ""].filter(Boolean).join(",") || undefined,
         fontFamily: FONT_VAR[n.font ?? (n.kind === "sticky" || n.kind === "doc" ? "noto_sans" : "arial")] ?? FONT_VAR.arial,
@@ -125,6 +132,9 @@ export default function FlowView({ charts, chart, nodes: initNodes, edges: initE
   const [msg, setMsg] = useState("");
   const [full, setFull] = useState(false);
   const [busy, start] = useTransition();
+  // The board fonts arrive a moment after the page; text is fitted again once they're in.
+  const [fontsReady, setFontsReady] = useState(false);
+  useEffect(() => { let on = true; Promise.all(["Bangers", "Graduate", "Titan One", "Noto Sans"].map((f) => document.fonts?.load(`20px "${f}"`))).catch(() => {}).then(() => { if (on) setFontsReady(true); }); return () => { on = false; }; }, []);
   const box = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null);
   const view = useRef({ x: 20, y: 20, k: 0.6 });
   const list = useMemo(() => Object.values(nodes).sort((a, b) => (a.z ?? 0) - (b.z ?? 0)), [nodes]);
@@ -420,7 +430,7 @@ export default function FlowView({ charts, chart, nodes: initNodes, edges: initE
                   );
                 })}
               </svg>
-              {list.map((n) => <NodeView key={n.id} n={n} selected={sel?.t === "node" && sel.id === n.id} editing={editing === n.id} connecting={connect === n.id} onDown={onNodeDown} onEdited={onEdited} />)}
+              {list.map((n) => <NodeView key={n.id} n={n} selected={sel?.t === "node" && sel.id === n.id} editing={editing === n.id} connecting={connect === n.id} fontsReady={fontsReady} onDown={onNodeDown} onEdited={onEdited} />)}
             </div>
 
             {/* Add things */}

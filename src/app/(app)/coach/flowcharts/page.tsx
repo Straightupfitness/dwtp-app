@@ -31,7 +31,6 @@ export default async function FlowchartsPage({ searchParams }: { searchParams: P
   }
   return (
     <section className="mx-auto max-w-6xl space-y-3 pb-24" style={fontVars}>
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link rel="stylesheet" href={FONTS} precedence="default" />
       <PlanTabs />
       {error ? <p className="rounded-xl border border-[#3a2f12] bg-[#1a150a] p-3 text-[14px] text-[#e7d3a8]">Run the flowcharts SQL file (supabase/migrations/0066_flowcharts.sql) in Supabase to turn this on.</p>
