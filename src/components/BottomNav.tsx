@@ -44,7 +44,7 @@ export default function BottomNav({ coach = false }: { coach?: boolean }) {
   const tabs = coach ? COACH : CLIENT;
   // Circles and progress live on Today now (November 23); lessons live in the Calendar.
   // December 13: Workflowy lights up Plan; the old Workouts and Program pages light up Training.
-  const here = coach ? (path.startsWith("/coach/outline") ? "/coach/plan" : path.startsWith("/coach/workouts") || path.startsWith("/coach/program") ? "/coach/training" : path) : path.startsWith("/circles") || path.startsWith("/progress") ? "/today" : path.startsWith("/lessons") ? "/calendar" : path;
+  const here = coach ? (path.startsWith("/coach/outline") || path.startsWith("/coach/flowcharts") ? "/coach/plan" : path.startsWith("/coach/workouts") || path.startsWith("/coach/program") ? "/coach/training" : path) : path.startsWith("/circles") || path.startsWith("/progress") ? "/today" : path.startsWith("/lessons") ? "/calendar" : path;
   const active = tabs.filter((t) => here.startsWith(t.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">

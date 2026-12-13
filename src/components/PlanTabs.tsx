@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 const TABS = [
   { href: "/coach/plan", label: "Schedule" },
   { href: "/coach/outline", label: "Workflowy" },
+  { href: "/coach/flowcharts", label: "Flowcharts" },
 ];
 
 /** December 13 (Michael): the Plan tab's pages, one tap apart. Remembers the last one he used. */
