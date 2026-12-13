@@ -2,7 +2,7 @@
  * A big collapsible section with a small orange eyebrow and a large title (KPIs, Plan, Training).
  * Opens and closes smoothly when the page has <SmoothDrawers />.
  */
-export default function BigSection({ eyebrow, title, open = true, children }: { eyebrow: string; title: string; open?: boolean; children: React.ReactNode }) {
+export default function BigSection({ eyebrow, title, open = false, children }: { eyebrow: string; title: string; open?: boolean; children: React.ReactNode }) {
   return (
     <details open={open} data-drawer className="group/big">
       <summary className="flex cursor-pointer list-none items-end gap-2 pb-1">

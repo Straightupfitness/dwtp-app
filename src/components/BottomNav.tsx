@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { IconClients, IconKpis, IconLeads, IconCommunity, IconFood, IconToday, IconWorkouts, IconCalendar, IconPlan } from "./Icons";
 
 // Order set by Michael (October 28); Circles moved into Progress (October 29). Workouts took FAQ's place in the bar (October 28); FAQ lives in the top bar now.
@@ -26,7 +26,6 @@ const COACH = [
 
 export default function BottomNav({ coach = false }: { coach?: boolean }) {
   const path = usePathname();
-  const router = useRouter();
   // Count screens she has opened in this session, so Back knows there's somewhere in the app to go back to.
   useEffect(() => {
     try { sessionStorage.setItem("dwtp:screens", String(Number(sessionStorage.getItem("dwtp:screens") ?? 0) + 1)); } catch {}
@@ -52,13 +51,6 @@ export default function BottomNav({ coach = false }: { coach?: boolean }) {
         {tabs.map(({ href, label, Icon }) => (
           <li key={href}>
             <Link href={href} aria-current={active === href ? "page" : undefined}
-              onClick={(e) => {
-                // December 13: Plan opens on whichever of its pages he used last (Schedule or Workflowy).
-                if (href !== "/coach/plan" || active === href) return;
-                let last: string | null = null;
-                try { last = localStorage.getItem("dwtp-plan-tab"); } catch {}
-                if (last && last !== href && last.startsWith("/coach/")) { e.preventDefault(); router.push(last); }
-              }}
               className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${active === href ? "text-accent" : "text-dim"}`}>
               <Icon />{label}
             </Link>

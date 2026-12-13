@@ -86,7 +86,7 @@ function readHtml(el: HTMLElement) {
   return cleanHtml(c.innerHTML.replace(/&nbsp;/g, " "));
 }
 
-export default function Outline({ initial }: { initial: Item[] }) {
+export default function Outline({ initial, embedded = false }: { initial: Item[]; embedded?: boolean }) {
   const [items, setItems] = useState<Map<string, Item>>(() => new Map(initial.map((i) => [i.id, i])));
   const latest = useRef(items);
   useEffect(() => { latest.current = items; }, [items]);
@@ -344,7 +344,7 @@ export default function Outline({ initial }: { initial: Item[] }) {
   const focused = focusId ? items.get(focusId) : undefined;
 
   return (
-    <div data-planner className="-mx-4 -mt-2 min-h-[100dvh] bg-white px-4 pb-40 pt-3 font-[-apple-system,BlinkMacSystemFont,'Helvetica_Neue',Helvetica,Arial,sans-serif] text-[#111] sm:mx-0 sm:rounded-[18px] sm:px-8">
+    <div data-planner className={`${embedded ? "rounded-[18px] pb-10" : "-mx-4 -mt-2 min-h-[100dvh] pb-40 sm:mx-0 sm:rounded-[18px]"} bg-white px-4 pt-3 font-[-apple-system,BlinkMacSystemFont,'Helvetica_Neue',Helvetica,Arial,sans-serif] text-[#111] sm:px-8`}>
       <div className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-2 border-b border-[#ececec] bg-white/95 px-4 py-2 backdrop-blur sm:-mx-8 sm:px-8">
         <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setQ(""); }} placeholder="Search" aria-label="Search"
           className="min-h-9 min-w-[8rem] flex-1 rounded-lg border border-[#ddd] bg-white px-3 text-[14px] outline-none focus:border-[#999]" />

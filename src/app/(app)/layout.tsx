@@ -29,9 +29,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Unread messages: hers from Michael, or (for Michael) every client's to him.
   let q = supabase.from("messages").select("id", { count: "exact", head: true }).is("read_at", null).neq("sender_id", user?.id ?? "");
   if (!coach) q = q.eq("client_id", user?.id ?? "");
-  const { count } = user ? await q : { count: 0 };
   // November 11: notifications she hasn't opened (the number on the app icon). Missing table before 0040: 0.
-  const { count: alerts } = user ? await supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null).not("url", "like", "/coach/inbox%") : { count: 0 };
+  // December 13: both counts asked at the same time (one wait instead of two, on every page).
+  const [{ count }, { count: alerts }] = user
+    ? await Promise.all([q, supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null).not("url", "like", "/coach/inbox%")])
+    : [{ count: 0 }, { count: 0 }];
   return (
     <>
       {viewing && (

@@ -228,11 +228,11 @@ export function Matrix({ plan, events = [] }: { plan: Plan; events?: CalEvent[] 
 
   return (
     <div data-planner className="space-y-4">
-      <Section title="Plan of attack" icon="targets" open>
+      <Section title="Plan of attack" icon="targets">
         <PlanOfAttack goals={goals} plan={plan} shared={shared} />
       </Section>
-      <Section title="Calendar" icon="calendar" open><Scheduler plan={plan} items={items} dnd={dnd} events={events} /></Section>
-      <Section title="Eisenhower matrix" icon="checkins" open>
+      <Section title="Calendar" icon="calendar"><Scheduler plan={plan} items={items} dnd={dnd} events={events} /></Section>
+      <Section title="Eisenhower matrix" icon="checkins">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={plan.undo} disabled={!plan.canUndo} title="Undo (⌘Z)" aria-label="Undo" className="min-h-10 rounded-xl border border-border px-3 text-[13px] disabled:opacity-35">↶ Undo</button>
         <button type="button" onClick={plan.redo} disabled={!plan.canRedo} title="Redo (⇧⌘Z)" aria-label="Redo" className="min-h-10 rounded-xl border border-border px-3 text-[13px] disabled:opacity-35">↷ Redo</button>

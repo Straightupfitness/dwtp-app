@@ -121,7 +121,11 @@ const NodeView = memo(function NodeView({ n, selected, editing, connecting, font
  * around (or scroll with two fingers), pinch or ⌘/Ctrl + scroll to zoom. Tap a bubble to select it (then drag it,
  * resize it from the blue corner, change its colors or text, draw an arrow from it); double-tap to type.
  */
-export default function FlowView({ charts, chart, nodes: initNodes, edges: initEdges }: { charts: FlowChart[]; chart: FlowChart | null; nodes: FlowNode[]; edges: FlowEdge[] }) {
+export default function FlowView({ charts, chart, nodes: initNodes, edges: initEdges, onPick, onChanged }: {
+  charts: FlowChart[]; chart: FlowChart | null; nodes: FlowNode[]; edges: FlowEdge[];
+  /** December 13: inside Plan (no page of its own): switch charts / reload without changing the address. */
+  onPick?: (id: string) => void; onChanged?: (id?: string) => void;
+}) {
   const router = useRouter();
   const [nodes, setNodes] = useState<Record<string, FlowNode>>(() => Object.fromEntries(initNodes.map((n) => [n.id, n])));
   const [edges, setEdges] = useState<Record<string, FlowEdge>>(() => Object.fromEntries(initEdges.map((e) => [e.id, e])));
@@ -347,6 +351,7 @@ export default function FlowView({ charts, chart, nodes: initNodes, edges: initE
       } catch (err) { setMsg(`${f.name}: ${(err as Error).message}`); return; }
     }
     setMsg(`Brought in ${files.length} chart${files.length === 1 ? "" : "s"}.`);
+    if (onChanged) { onChanged(lastId); return; }
     router.push(`/coach/flowcharts?c=${lastId}`);
     router.refresh();
   }
@@ -361,11 +366,11 @@ export default function FlowView({ charts, chart, nodes: initNodes, edges: initE
   const rename = () => {
     if (!chart) return;
     const name = prompt("Chart name", chart.name);
-    if (name && name !== chart.name) start(async () => { const r = await renameChart(chart.id, name); if (r?.error) setMsg(r.error); router.refresh(); });
+    if (name && name !== chart.name) start(async () => { const r = await renameChart(chart.id, name); if (r?.error) setMsg(r.error); if (onChanged) onChanged(); else router.refresh(); });
   };
   const remove = () => {
     if (!chart || !confirm(`Delete the whole chart "${chart.name}" and everything on it? This can't be undone.`)) return;
-    start(async () => { const r = await deleteChart(chart.id); if (r?.error) { setMsg(r.error); return; } router.push("/coach/flowcharts"); router.refresh(); });
+    start(async () => { const r = await deleteChart(chart.id); if (r?.error) { setMsg(r.error); return; } if (onChanged) { onChanged(""); return; } router.push("/coach/flowcharts"); router.refresh(); });
   };
 
   const btn = "inline-flex min-h-9 items-center rounded-lg border border-border bg-card px-3 text-[13px] font-semibold disabled:opacity-40";
@@ -376,10 +381,12 @@ export default function FlowView({ charts, chart, nodes: initNodes, edges: initE
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        {charts.map((c) => (
-          <Link key={c.id} href={`/coach/flowcharts?c=${c.id}`}
-            className={`inline-flex min-h-9 items-center rounded-full border px-3 text-[13px] ${c.id === chart?.id ? "border-accent text-accent" : "border-border text-dim"}`}>{c.name}</Link>
-        ))}
+        {charts.map((c) => {
+          const cls = `inline-flex min-h-9 items-center rounded-full border px-3 text-[13px] ${c.id === chart?.id ? "border-accent text-accent" : "border-border text-dim"}`;
+          return onPick
+            ? <button key={c.id} type="button" onClick={() => { if (timer.current) { clearTimeout(timer.current); flush(); } onPick(c.id); }} className={cls}>{c.name}</button>
+            : <Link key={c.id} href={`/coach/flowcharts?c=${c.id}`} className={cls}>{c.name}</Link>;
+        })}
         <label className={`${btn} cursor-pointer`}>
           + Bring in Bubbl maps
           <input type="file" accept=".html,.htm,text/html" multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
