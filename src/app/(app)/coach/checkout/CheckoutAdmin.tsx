@@ -36,8 +36,10 @@ export default function CheckoutAdmin({ products, links, orders, base, env, paid
   const paidEmails = new Set(sales.map((o) => o.email));
   const unfinished = orders.filter((o) => o.status === "started" && o.created_at < cutoff && !paidEmails.has(o.email));
   const copy = async (slug: string) => { try { await navigator.clipboard.writeText(base + slug); setCopied(slug); setTimeout(() => setCopied(null), 1500); } catch { /* no clipboard */ } };
-  const groups = [...products.map((p) => ({ p, list: links.filter((l) => l.product_id === p.id) })),
-    { p: null, list: links.filter((l) => !l.product_id || !products.some((p) => p.id === l.product_id)) }];
+  // Within a product: live offers first, then cheapest first.
+  const order = (a: CheckoutLink, b: CheckoutLink) => Number(b.active) - Number(a.active) || a.amount_cents - b.amount_cents;
+  const groups = [...products.map((p) => ({ p, list: links.filter((l) => l.product_id === p.id).sort(order) })),
+    { p: null, list: links.filter((l) => !l.product_id || !products.some((p) => p.id === l.product_id)).sort(order) }];
 
   const duplicate = (l: CheckoutLink) => setDraft({
     name: `${l.name} (copy)`, product_id: l.product_id ?? "", kind: l.kind, amount: String(l.amount_cents / 100),
