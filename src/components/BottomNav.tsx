@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { IconClients, IconKpis, IconLeads, IconCommunity, IconFood, IconToday, IconWorkouts, IconCalendar, IconPlan } from "./Icons";
+import { IconClients, IconKpis, IconLeads, IconCommunity, IconFood, IconToday, IconWorkouts, IconCalendar, IconPlan, IconAdmin } from "./Icons";
 
 // Order set by Michael (October 28); Circles moved into Progress (October 29). Workouts took FAQ's place in the bar (October 28); FAQ lives in the top bar now.
 const CLIENT = [
@@ -19,8 +19,8 @@ const COACH = [
   { href: "/coach/leads", label: "Leads", Icon: IconLeads }, // November 15: left of Clients
   { href: "/coach", label: "Clients", Icon: IconClients },
   // November 7: no Today tab for Michael. Today is her screen; he lands on Clients (use "See her app" to see hers).
-  // December 13: Workouts (his library) and Program (flow chart, lessons, circles) share the Training tab.
-  { href: "/coach/training", label: "Training", Icon: IconWorkouts },
+  // December 13: Admin (was Training): Offers, Workouts and Program.
+  { href: "/coach/training", label: "Admin", Icon: IconAdmin },
   { href: "/community", label: "Community", Icon: IconCommunity },
 ];
 
@@ -43,7 +43,7 @@ export default function BottomNav({ coach = false }: { coach?: boolean }) {
   const tabs = coach ? COACH : CLIENT;
   // Circles and progress live on Today now (November 23); lessons live in the Calendar.
   // December 13: Workflowy lights up Plan; the old Workouts and Program pages light up Training.
-  const here = coach ? (path.startsWith("/coach/outline") || path.startsWith("/coach/flowcharts") ? "/coach/plan" : path.startsWith("/coach/workouts") || path.startsWith("/coach/program") ? "/coach/training" : path) : path.startsWith("/circles") || path.startsWith("/progress") ? "/today" : path.startsWith("/lessons") ? "/calendar" : path;
+  const here = coach ? (path.startsWith("/coach/outline") || path.startsWith("/coach/flowcharts") ? "/coach/plan" : path.startsWith("/coach/workouts") || path.startsWith("/coach/program") || path.startsWith("/coach/checkout") ? "/coach/training" : path) : path.startsWith("/circles") || path.startsWith("/progress") ? "/today" : path.startsWith("/lessons") ? "/calendar" : path;
   const active = tabs.filter((t) => here.startsWith(t.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">

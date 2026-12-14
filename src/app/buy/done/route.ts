@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (user) {
     const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-    if (me?.role === "coach") return to(`/coach/checkout?paid=${order.id}`); // Michael testing his own page
+    if (me?.role === "coach") return to(`/coach/training?paid=${order.id}`); // Michael testing his own page
     if (user.id === order.client_id) return to(order.new_client ? "/start?paid=1" : "/");
   }
   if (!order.new_client) return to("/"); // she already has the app: her home screen (sign in if needed)

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminClient, safeError } from "@/lib/supabase/admin";
-import { linkBySlug, orderById, stripe, stripeIntent } from "@/lib/pay";
+import { linkBySlug, offerOpen, orderById, stripe, stripeIntent } from "@/lib/pay";
 import type Stripe from "stripe";
 
 /**
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   try {
     const b = (await req.json()) as { slug?: string; first?: string; last?: string; email?: string; phone?: string; order?: string; provider?: string };
     const link = await linkBySlug(String(b.slug ?? ""));
-    if (!link?.active) return NextResponse.json({ error: "This checkout isn't available." }, { status: 404 });
+    if (!link || !offerOpen(link)) return NextResponse.json({ error: "This checkout isn't available." }, { status: 404 });
     const first = String(b.first ?? "").trim().slice(0, 60), last = String(b.last ?? "").trim().slice(0, 60);
     const email = String(b.email ?? "").trim().toLowerCase().slice(0, 200), phone = String(b.phone ?? "").trim().slice(0, 30) || null;
     if (!first) return NextResponse.json({ error: "Enter your first name." }, { status: 400 });

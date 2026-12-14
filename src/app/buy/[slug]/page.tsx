@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
-import { dollars, linkBySlug, priceLine } from "@/lib/pay";
+import { dollars, linkBySlug, offerOpen, priceLine } from "@/lib/pay";
 import BuyForm from "./BuyForm";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const link = await linkBySlug((await params).slug);
-  return { title: link?.active ? `${link.name} · Straight-Up Fitness` : "Straight-Up Fitness", robots: { index: false } };
+  return { title: link && offerOpen(link) ? `${link.name} · Straight-Up Fitness` : "Straight-Up Fitness", robots: { index: false } };
 }
 
 /** December 13 (Michael): one checkout page per link, one price per page. Replaces his SamCart pages. */
 export default async function BuyPage({ params }: { params: Promise<{ slug: string }> }) {
   const link = await linkBySlug((await params).slug);
-  if (!link?.active) {
+  if (!link || !offerOpen(link)) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-3 px-6 text-center">
         <h1 className="font-[family-name:var(--font-display)] text-3xl uppercase">This page isn&apos;t available</h1>

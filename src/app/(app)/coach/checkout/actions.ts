@@ -11,45 +11,78 @@ async function coachDb() {
 }
 const RESERVED = new Set(["done", "thanks"]);
 const slugify = (s: string) => s.toLowerCase().replace(/\$/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+const refresh = () => revalidatePath("/coach/training");
 
-/** December 13: a new checkout page (one price per page). */
-export async function createLink(_: unknown, form: FormData) {
+/* ---------- Products (December 13: offers are grouped under products) ---------- */
+
+export async function saveProduct(id: string | null, name: string, weeksRaw: string) {
   const db = await coachDb();
+  const weeks = weeksRaw.trim() ? Number(weeksRaw) : null;
+  if (!name.trim()) return { error: "Give the product a name." };
+  if (weeks !== null && (!Number.isInteger(weeks) || weeks < 1 || weeks > 260)) return { error: "Program length: 1 to 260 weeks, or leave it empty." };
+  const row = { name: name.trim(), weeks };
+  const { error } = id ? await db.from("checkout_products").update(row).eq("id", id) : await db.from("checkout_products").insert({ ...row, position: Date.now() });
+  if (error) return { error: error.message };
+  refresh();
+  return { ok: true };
+}
+
+/** Its offers stay (under "Other offers"). */
+export async function deleteProduct(id: string) {
+  const db = await coachDb();
+  await db.from("checkout_products").delete().eq("id", id);
+  refresh();
+  return { ok: true };
+}
+
+/* ---------- Offers (one checkout page, one price) ---------- */
+
+/**
+ * New offer (also used by Duplicate), or changes to an existing one. An offer's price and payment type can't change
+ * once it exists (buyers and records depend on them): duplicate it and change the copy.
+ */
+export async function saveOffer(_: unknown, form: FormData) {
+  const db = await coachDb();
+  const id = String(form.get("id") ?? "").trim() || null;
   const name = String(form.get("name") ?? "").trim();
+  const product_id = String(form.get("product_id") ?? "").trim() || null;
+  const note = String(form.get("note") ?? "").trim() || null;
+  const ends_on = String(form.get("ends_on") ?? "").trim() || null;
+  if (!name) return { error: "Give it a name." };
+  if (ends_on && !/^\d{4}-\d{2}-\d{2}$/.test(ends_on)) return { error: "Pick a valid end date." };
+  if (id) {
+    const { error } = await db.from("checkout_links").update({ name, product_id, note, ends_on }).eq("id", id);
+    if (error) return { error: error.message };
+    refresh();
+    return { ok: "saved" };
+  }
   const kind = form.get("kind") === "monthly" ? "monthly" : "once";
   const amount = Math.round(Number(String(form.get("amount") ?? "").replace(/[$,\s]/g, "")) * 100);
   const paymentsRaw = String(form.get("payments") ?? "").trim();
   const payments = kind === "monthly" && paymentsRaw ? Number(paymentsRaw) : null;
   const slug = slugify(String(form.get("slug") ?? "").trim() || name);
-  if (!name) return { error: "Give it a name." };
   if (!Number.isFinite(amount) || amount < 100) return { error: "Enter a price of at least $1." };
   if (payments !== null && (!Number.isInteger(payments) || payments < 2 || payments > 60)) return { error: "Number of payments: 2 to 60, or leave it empty for until she cancels." };
   if (slug.length < 3 || RESERVED.has(slug)) return { error: "Pick a different link ending." };
-  const { error } = await db.from("checkout_links").insert({ name, kind, amount_cents: amount, payments, slug });
+  const { error } = await db.from("checkout_links").insert({ name, kind, amount_cents: amount, payments, slug, product_id, note, ends_on });
   if (error) return { error: /duplicate|unique/i.test(error.message) ? "That link ending is taken. Pick another." : error.message };
-  revalidatePath("/coach/checkout");
+  refresh();
   return { ok: slug };
 }
 
 export async function setActive(id: string, active: boolean) {
   const db = await coachDb();
   await db.from("checkout_links").update({ active }).eq("id", id);
-  revalidatePath("/coach/checkout");
+  refresh();
 }
 
-export async function renameLink(id: string, name: string) {
-  const db = await coachDb();
-  if (name.trim()) await db.from("checkout_links").update({ name: name.trim() }).eq("id", id);
-  revalidatePath("/coach/checkout");
-}
-
-/** Only a page nobody has paid on can be deleted (sales keep their record); otherwise turn it off. */
+/** Only an offer nobody has paid on can be deleted (sales keep their record); otherwise turn it off. */
 export async function deleteLink(id: string) {
   const db = await coachDb();
   const { count } = await db.from("checkout_orders").select("id", { count: "exact", head: true }).eq("link_id", id).eq("status", "paid");
-  if (count) return { error: "This page has sales, so it can only be turned off." };
+  if (count) return { error: "This offer has sales, so it can only be turned off." };
   await db.from("checkout_orders").delete().eq("link_id", id).eq("status", "started");
   await db.from("checkout_links").delete().eq("id", id);
-  revalidatePath("/coach/checkout");
+  refresh();
   return { ok: true };
 }

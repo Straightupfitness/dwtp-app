@@ -8,6 +8,8 @@ export const IconFaq = () => <svg {...P}><circle cx="12" cy="12" r="9" /><path d
 export const IconClients = () => <svg {...P}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>;
 export const IconKpis = () => <svg {...P}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>;
 export const IconPlan = () => <svg {...P}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M8.5 10l1.5 1.5L13 8.5M8.5 16l1.5 1.5L13 14.5M15 10h1.5M15 16h1.5" /></svg>;
+// December 13: Admin tab (offers, workouts, program): a briefcase.
+export const IconAdmin = () => <svg {...P}><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12h18M11 12v2h2v-2" /></svg>;
 export const IconLeads = () => <svg {...P}><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M18.5 6v6M15.5 9h6" /></svg>;
 export const IconChat = () => <svg {...P} width={18} height={18}><path d="M4 5h16v11H9l-5 4z" /></svg>;
 export const IconCheckin = () => <svg {...P}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4h6v3H9z" /><path d="M9 13l2 2 4-4" /></svg>;

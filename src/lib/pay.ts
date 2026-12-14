@@ -15,7 +15,19 @@ import { dollars, priceLine } from "./price";
 export type CheckoutLink = {
   id: string; slug: string; name: string; kind: "once" | "monthly"; amount_cents: number; payments: number | null;
   active: boolean; paypal_plan_id: string | null; created_at: string;
+  stripe_product_id?: string | null; product_id?: string | null; note?: string | null; ends_on?: string | null;
 };
+export type CheckoutProduct = { id: string; name: string; weeks: number | null; position: number; created_at: string };
+
+/** Today's date and the minute of the day in Michael's time zone (Los Angeles). */
+export function laNow(d = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, min: Number(parts.hour) * 60 + Number(parts.minute), day: Number(parts.day) };
+}
+const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/** An offer past its end date is closed. */
+export const offerOpen = (l: Pick<CheckoutLink, "active" | "ends_on">) => l.active && (!l.ends_on || l.ends_on >= laNow().date);
 export type CheckoutOrder = {
   id: string; link_id: string | null; first_name: string | null; last_name: string | null; email: string; phone: string | null;
   amount_cents: number; status: "started" | "paid" | "refunded"; provider: "stripe" | "paypal" | null; provider_ref: string | null;
@@ -229,12 +241,51 @@ async function markPaid(order: CheckoutOrder, extra: { method: string | null; ph
   }
   await db.from("checkout_orders").update({ client_id: clientId, new_client: isNew }).eq("id", o.id);
 
-  const { data: link } = o.link_id ? await db.from("checkout_links").select("name, kind, amount_cents, payments").eq("id", o.link_id).maybeSingle() : { data: null };
+  const { data: link } = o.link_id ? await db.from("checkout_links").select("*").eq("id", o.link_id).maybeSingle() : { data: null };
+  if (link) await recordSale({ ...o, client_id: clientId }, link as CheckoutLink, name).catch((e) => console.error("checkout: KPI/calendar record failed", safeError(e)));
   const what = link ? `${link.name} (${priceLine(link as CheckoutLink)})` : dollars(o.amount_cents);
   await notify(await coachIds(), {
     title: `💳 New sale: ${dollars(o.amount_cents)}`,
     body: `${name} bought ${what}${isNew ? ". Her app account is ready." : "."}`,
-    url: clientId ? `/coach/clients/${clientId}` : "/coach/checkout",
+    url: clientId ? `/coach/clients/${clientId}` : "/coach/training?offers=1",
   }).catch(() => {});
   return { ...o, client_id: clientId, new_client: isNew };
+}
+
+/**
+ * December 13 (Michael): every sale goes into his KPIs and onto his calendar.
+ * - Monthly offer: her row on the online client list pays that much a month (payment day = today).
+ * - Pay in full for a program (the product has a length in weeks): her row is "paid in full" for those weeks.
+ * - Anything else (e.g. a month of private training): a one-time payment.
+ * - Calendar (Plan → Schedule): "💳 Sale" at the time it happened.
+ */
+async function recordSale(o: CheckoutOrder, link: CheckoutLink, name: string) {
+  const db = adminClient();
+  const now = laNow();
+  const { data: product } = link.product_id ? await db.from("checkout_products").select("*").eq("id", link.product_id).maybeSingle() : { data: null };
+  const weeks = (product as CheckoutProduct | null)?.weeks ?? null;
+
+  // Her KPI row: by app account first, then by exact name.
+  let kc: { id: string } | null = null;
+  if (o.client_id) kc = (await db.from("kpi_clients").select("id").eq("profile_id", o.client_id).limit(1).maybeSingle()).data;
+  if (!kc) kc = (await db.from("kpi_clients").select("id").ilike("name", name.replace(/[\\%_]/g, (c) => `\\${c}`)).limit(1).maybeSingle()).data;
+  const { data: slots } = await db.from("kpi_slots").select("id, name");
+  const online = (slots ?? []).find((s) => /online/i.test(s.name as string))?.id ?? null;
+
+  if (link.kind === "monthly" || weeks) {
+    const row: Record<string, unknown> = link.kind === "monthly"
+      ? { monthly: link.amount_cents / 100, pay_day: now.day, paid_amount: null, paid_weeks: null, expires_on: link.payments ? addDays(now.date, Math.round(link.payments * 30.44)) : null }
+      : { monthly: null, paid_amount: link.amount_cents / 100, paid_weeks: weeks, expires_on: addDays(now.date, 7 * weeks!), pay_day: null };
+    row.started_on = now.date;
+    if (o.client_id) row.profile_id = o.client_id;
+    if (kc) await db.from("kpi_clients").update(row).eq("id", kc.id);
+    else await db.from("kpi_clients").insert({ ...row, name, slot_id: online, notes: `Signed up through "${link.name}"` });
+  } else {
+    await db.from("kpi_payments").insert({ name, client_id: kc?.id ?? null, amount: link.amount_cents / 100, paid_on: now.date, notes: link.name });
+  }
+
+  await db.from("kpi_events").insert({
+    title: `💳 Sale: ${name} · ${priceLine(link)}`, kind: "once", on_date: now.date, start_min: Math.min(now.min, 1439 - 15), minutes: 15,
+    icon: "💳", note: link.name,
+  });
 }
