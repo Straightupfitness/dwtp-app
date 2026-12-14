@@ -8,7 +8,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { adminClient, safeError } from "./supabase/admin";
-import { appUrl, sendWelcome } from "./invite";
+import { sendWelcome } from "./invite";
 import { coachIds, notify } from "./notify";
 import { dollars, priceLine } from "./price";
 
@@ -43,55 +43,67 @@ export async function orderById(id: string) {
 
 /* ---------------- Stripe ---------------- */
 
-/** The Stripe checkout for one order (embedded on his page). */
-export async function stripeSession(link: CheckoutLink, order: CheckoutOrder) {
+/**
+ * December 13 (Michael wants one screen, like SamCart): the page shows Stripe's payment form straight away; when she
+ * taps Pay, this makes the Stripe payment (or monthly subscription) for her order and returns the secret the page
+ * uses to finish it.
+ */
+export async function stripeIntent(link: CheckoutLink, order: CheckoutOrder) {
   const s = stripe();
+  const db = adminClient();
   const name = [order.first_name, order.last_name].filter(Boolean).join(" ");
-  const customer = await s.customers.create({ email: order.email, name: name || undefined, phone: order.phone || undefined, metadata: { dwtp_order: order.id } });
-  const session = await s.checkout.sessions.create({
-    ui_mode: "embedded_page",
-    mode: link.kind === "monthly" ? "subscription" : "payment",
-    customer: customer.id,
-    client_reference_id: order.id,
-    line_items: [{
-      quantity: 1,
-      price_data: {
-        currency: "usd", unit_amount: link.amount_cents, product_data: { name: link.name },
-        ...(link.kind === "monthly" ? { recurring: { interval: "month" as const } } : {}),
-      },
-    }],
-    metadata: { dwtp_order: order.id, dwtp_link: link.id },
-    ...(link.kind === "monthly"
-      ? { subscription_data: { metadata: { dwtp_order: order.id, dwtp_link: link.id } } }
-      : { payment_intent_data: { metadata: { dwtp_order: order.id, dwtp_link: link.id } } }),
-    return_url: `${appUrl()}/buy/done?o=${order.id}`,
+  const meta = { dwtp_order: order.id, dwtp_link: link.id };
+  const customer = await s.customers.create({ email: order.email, name: name || undefined, phone: order.phone || undefined, metadata: meta });
+  if (link.kind === "once") {
+    const pi = await s.paymentIntents.create({
+      amount: link.amount_cents, currency: "usd", customer: customer.id, description: link.name, receipt_email: order.email,
+      automatic_payment_methods: { enabled: true }, metadata: meta,
+    });
+    await db.from("checkout_orders").update({ provider: "stripe", provider_ref: pi.id }).eq("id", order.id);
+    return pi.client_secret!;
+  }
+  // Monthly: one Stripe product per page, made the first time.
+  let product = (link as CheckoutLink & { stripe_product_id?: string | null }).stripe_product_id ?? null;
+  if (!product) {
+    product = (await s.products.create({ name: link.name, metadata: { dwtp_link: link.id } })).id;
+    await db.from("checkout_links").update({ stripe_product_id: product }).eq("id", link.id);
+  }
+  let cancelAt: number | undefined;
+  if (link.payments) { // stop after the last payment
+    const end = new Date(); end.setUTCMonth(end.getUTCMonth() + link.payments - 1); end.setUTCDate(end.getUTCDate() + 3);
+    cancelAt = Math.floor(end.getTime() / 1000);
+  }
+  const sub = await s.subscriptions.create({
+    customer: customer.id, description: link.name, metadata: meta, cancel_at: cancelAt,
+    items: [{ price_data: { currency: "usd", product, unit_amount: link.amount_cents, recurring: { interval: "month" } } }],
+    payment_behavior: "default_incomplete", payment_settings: { save_default_payment_method: "on_subscription" },
+    expand: ["latest_invoice.confirmation_secret"],
   });
-  await adminClient().from("checkout_orders").update({ provider: "stripe", provider_ref: session.id }).eq("id", order.id);
-  return session.client_secret!;
+  await db.from("checkout_orders").update({ provider: "stripe", provider_ref: sub.id }).eq("id", order.id);
+  const inv = sub.latest_invoice as Stripe.Invoice | null;
+  return inv?.confirmation_secret?.client_secret ?? null;
 }
 
-/** Check with Stripe whether an order's checkout is paid, and if so finish it. */
-export async function confirmStripe(order: CheckoutOrder, sessionId?: string) {
-  const id = sessionId ?? (order.provider === "stripe" ? order.provider_ref : null);
-  if (order.status !== "started" || !id) return order;
+/** Check with Stripe whether an order is paid, and if so finish it. */
+export async function confirmStripe(order: CheckoutOrder) {
+  const ref = order.provider === "stripe" ? order.provider_ref : null;
+  if (order.status !== "started" || !ref) return order;
   const s = stripe();
-  const session = await s.checkout.sessions.retrieve(id, { expand: ["payment_intent.payment_method", "subscription.default_payment_method"] });
-  if (session.client_reference_id !== order.id) return order;
-  if (sessionId && order.provider_ref !== sessionId) await adminClient().from("checkout_orders").update({ provider: "stripe", provider_ref: sessionId }).eq("id", order.id);
-  if (session.status !== "complete" || !["paid", "no_payment_required"].includes(session.payment_status)) return order;
-  let pm = (typeof session.payment_intent === "object" ? session.payment_intent?.payment_method
-    : typeof session.subscription === "object" ? session.subscription?.default_payment_method : null) as Stripe.PaymentMethod | null;
-  // Monthly: Stripe may keep the card on the customer instead of the subscription.
-  const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
-  if (!pm?.type && customerId) pm = (await s.customers.listPaymentMethods(customerId, { limit: 1 }).catch(() => null))?.data[0] ?? null;
-  // Monthly with a set number of payments: stop after the last one.
-  const link = order.link_id ? (await adminClient().from("checkout_links").select("*").eq("id", order.link_id).maybeSingle()).data as CheckoutLink | null : null;
-  if (link?.kind === "monthly" && link.payments && typeof session.subscription === "object" && session.subscription && !session.subscription.cancel_at) {
-    const start = new Date(session.subscription.start_date * 1000);
-    const end = new Date(start); end.setUTCMonth(end.getUTCMonth() + link.payments - 1); end.setUTCDate(end.getUTCDate() + 3);
-    await s.subscriptions.update(session.subscription.id, { cancel_at: Math.floor(end.getTime() / 1000) }).catch((e) => console.error("stripe cancel_at failed", safeError(e)));
-  }
-  return markPaid(order, { method: pm?.type ?? null, phone: session.customer_details?.phone ?? null });
+  let pm: Stripe.PaymentMethod | null = null;
+  if (ref.startsWith("pi_")) {
+    const pi = await s.paymentIntents.retrieve(ref, { expand: ["payment_method"] });
+    if (pi.metadata?.dwtp_order !== order.id || pi.status !== "succeeded") return order;
+    pm = pi.payment_method as Stripe.PaymentMethod | null;
+  } else if (ref.startsWith("sub_")) {
+    const sub = await s.subscriptions.retrieve(ref, { expand: ["default_payment_method", "latest_invoice"] });
+    // The first invoice paid counts even if Stripe hasn't switched the subscription to "active" yet (a second or two).
+    const firstPaid = (sub.latest_invoice as Stripe.Invoice | null)?.status === "paid";
+    if (sub.metadata?.dwtp_order !== order.id || !(["active", "trialing"].includes(sub.status) || firstPaid)) return order;
+    pm = sub.default_payment_method as Stripe.PaymentMethod | null;
+    const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+    if (!pm?.type) pm = (await s.customers.listPaymentMethods(customerId, { limit: 1 }).catch(() => null))?.data[0] ?? null;
+  } else return order;
+  return markPaid(order, { method: pm?.type ?? null, phone: null });
 }
 
 /* ---------------- PayPal ---------------- */

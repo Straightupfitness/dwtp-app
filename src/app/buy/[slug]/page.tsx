@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { linkBySlug, priceLine } from "@/lib/pay";
+import { dollars, linkBySlug, priceLine } from "@/lib/pay";
 import BuyForm from "./BuyForm";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,8 @@ export default async function BuyPage({ params }: { params: Promise<{ slug: stri
       <h1 className="mt-1 font-[family-name:var(--font-display)] text-3xl uppercase leading-tight">{link.name}</h1>
       <p className="mt-2 text-2xl font-semibold">{priceLine(link)}</p>
       <BuyForm
-        slug={link.slug} monthly={link.kind === "monthly"}
+        slug={link.slug} monthly={link.kind === "monthly"} amountCents={link.amount_cents}
+        payLabel={link.kind === "monthly" ? `Subscribe · ${dollars(link.amount_cents)} a month` : `Pay ${dollars(link.amount_cents)}`}
         stripeKey={process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null}
         paypalId={process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID?.trim() || null}
       />
