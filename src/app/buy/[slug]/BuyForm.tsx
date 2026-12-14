@@ -7,14 +7,14 @@ import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-
 type Who = { first: string; last: string; email: string; phone: string };
 type Started = { order: string; clientSecret: string | null };
 
-const input = "min-h-12 w-full rounded-xl border border-border bg-[#141414] px-3 text-[16px] outline-none focus:border-accent";
+const input = "min-h-12 w-full rounded-xl border border-border bg-[#141414] px-3 text-[16px] text-white outline-none focus:border-accent"; // December 13: typed text bright white
 const appearance: Appearance = {
   theme: "night",
   variables: {
-    colorPrimary: "#f5a623", colorBackground: "#141414", colorText: "#f5f5f5", colorTextSecondary: "#a8a8a8",
+    colorPrimary: "#f5a623", colorBackground: "#141414", colorText: "#ffffff", colorTextSecondary: "#a8a8a8",
     colorDanger: "#ff6b6b", borderRadius: "12px", fontFamily: "Inter, system-ui, sans-serif", fontSizeBase: "16px",
   },
-  rules: { ".Input": { border: "1px solid #2a2a2a" }, ".AccordionItem": { border: "1px solid #2a2a2a" } },
+  rules: { ".Input": { border: "1px solid #2a2a2a", color: "#ffffff" }, ".AccordionItem": { border: "1px solid #2a2a2a" } },
 };
 
 async function post<T>(url: string, body: unknown): Promise<T> {

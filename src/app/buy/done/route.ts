@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   if (user) {
     const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).single();
     if (me?.role === "coach") return to(`/coach/checkout?paid=${order.id}`); // Michael testing his own page
-    if (user.id === order.client_id) return to(order.new_client ? "/start" : "/");
+    if (user.id === order.client_id) return to(order.new_client ? "/start?paid=1" : "/");
   }
   if (!order.new_client) return to("/"); // she already has the app: her home screen (sign in if needed)
 
@@ -41,5 +41,5 @@ export async function GET(req: NextRequest) {
   if (error || !data?.properties?.hashed_token) { console.error("checkout sign-in failed", safeError(error)); return to(`/buy/thanks?o=${order.id}`); }
   if (user) await supabase.auth.signOut({ scope: "local" });
   const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: data.properties.hashed_token, type: "magiclink" });
-  return to(vErr ? `/buy/thanks?o=${order.id}` : "/start");
+  return to(vErr ? `/buy/thanks?o=${order.id}` : "/start?paid=1"); // ?paid=1: confetti on Start here
 }

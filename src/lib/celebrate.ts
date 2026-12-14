@@ -101,3 +101,39 @@ export function markSeen(points: number) {
     if (v !== null && Number.isFinite(Number(v))) localStorage.setItem("dwtp-cps-seen", String(Number(v) + points));
   } catch { /* private mode */ }
 }
+
+/**
+ * December 13 (Michael): a big celebration when a new client lands on Start here right after paying: gold confetti
+ * raining across the whole screen for a few seconds, after a burst from the middle.
+ */
+export function confettiShower(ms = 4200) {
+  if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  confetti();
+  const c = document.createElement("canvas");
+  const dpr = window.devicePixelRatio || 1, W = window.innerWidth, H = window.innerHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  Object.assign(c.style, { position: "fixed", inset: "0", width: "100vw", height: "100vh", pointerEvents: "none", zIndex: "60" });
+  document.body.appendChild(c);
+  const ctx = c.getContext("2d")!;
+  ctx.scale(dpr, dpr);
+  const colors = ["#f5a623", "#ffcc75", "#fff3d6", "#ffffff", "#22c55e", "#818cf8", "#f472b6"];
+  const make = (y: number) => ({ x: Math.random() * W, y, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 3, s: 6 + Math.random() * 6,
+    rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3, sway: Math.random() * 6, c: colors[(Math.random() * colors.length) | 0], round: Math.random() < 0.3 });
+  const bits = Array.from({ length: Math.round(Math.min(220, W / 2.2)) }, () => make(-Math.random() * H));
+  const t0 = performance.now();
+  const frame = (t: number) => {
+    const el = t - t0, fade = el > ms ? Math.max(0, 1 - (el - ms) / 900) : 1;
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalAlpha = fade;
+    for (const b of bits) {
+      b.x += b.vx + Math.sin((el / 400) + b.sway); b.y += b.vy; b.rot += b.vr;
+      if (b.y > H + 20 && el < ms) Object.assign(b, make(-20));
+      ctx.fillStyle = b.c;
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot);
+      if (b.round) { ctx.beginPath(); ctx.arc(0, 0, b.s / 2, 0, Math.PI * 2); ctx.fill(); } else ctx.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2);
+      ctx.restore();
+    }
+    if (fade > 0) requestAnimationFrame(frame); else c.remove();
+  };
+  requestAnimationFrame(frame);
+}

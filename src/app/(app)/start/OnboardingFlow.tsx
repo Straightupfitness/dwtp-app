@@ -1,5 +1,6 @@
 "use client";
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect, useLayoutEffect } from "react";
+import { confettiShower } from "@/lib/celebrate";
 import { syncCaptions } from "@/lib/captions";
 import Link from "next/link";
 import { FieldInput } from "../checkin/CheckinFlow";
@@ -23,12 +24,19 @@ function answered(s: Screen, a: Answers, vids: Record<string, string>) {
  * Onboarding in the app (November 10). Michael's welcome video (ONB-01) with three quick questions that unlock the
  * Driven Woman Blueprint, then the Blueprint itself: one question per screen with his 7X video, saved as she goes.
  */
-export default function OnboardingFlow({ first, userId, videos, saved, preview = false }: {
-  first: string; userId: string; videos: Record<string, string>; saved: Answers; preview?: boolean;
+export default function OnboardingFlow({ first, userId, videos, saved, preview = false, paid = false }: {
+  first: string; userId: string; videos: Record<string, string>; saved: Answers; preview?: boolean; paid?: boolean;
 }) {
   const savedVids = (saved.videos ?? {}) as Record<string, string>;
   const startAt = Object.keys(saved).length ? Math.max(0, BLUEPRINT.findIndex((s) => !answered(s, saved, savedVids))) : -1;
   const [i, setI] = useState(startAt); // -1 = welcome video + unlock questions
+  // December 13 (Michael): she just paid, so celebrate (once: the ?paid=1 comes off the address).
+  useEffect(() => {
+    if (!paid) return;
+    const t = setTimeout(() => confettiShower(), 350);
+    window.history.replaceState(null, "", window.location.pathname);
+    return () => clearTimeout(t);
+  }, [paid]);
   const [a, setA] = useState<Answers>(() => { const { videos: _v, ...rest } = saved; void _v; return rest; });
   const [vids, setVids] = useState<Record<string, string>>(savedVids);
   const [picks, setPicks] = useState<(string | null)[]>(UNLOCK.map(() => null));
@@ -91,8 +99,9 @@ export default function OnboardingFlow({ first, userId, videos, saved, preview =
     <div className="space-y-4 pb-28">
       {i < 0 ? (
         <header className="space-y-1">
-          <p className="text-xs uppercase tracking-[0.15em] text-accent">Welcome, {first}</p>
-          <h1 className={`${display} text-[30px] leading-none`}>Start here</h1>
+          <p className="text-xs uppercase tracking-[0.15em] text-accent">Welcome</p>
+          <FitName name={first} />
+          <h1 className={`${display} pt-1 text-[30px] leading-none`}>Start here</h1>
           <p className="text-sm text-dim">Watch Michael&apos;s welcome video, then answer three quick questions to unlock your Driven Woman Blueprint.</p>
         </header>
       ) : (
@@ -162,6 +171,30 @@ export default function OnboardingFlow({ first, userId, videos, saved, preview =
             : <button type="button" disabled={busy} onClick={next} className="min-h-[52px] flex-1 rounded-[14px] bg-accent text-[17px] font-semibold text-black disabled:opacity-50">{i === BLUEPRINT.length - 1 ? (busy ? "Sending…" : "Send my Blueprint") : "Next"}</button>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** December 13 (Michael): her first name, as big as fits the width of the screen (capped for very short names). */
+function FitName({ name }: { name: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const text = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const b = box.current, t = text.current;
+      if (!b || !t) return;
+      t.style.fontSize = "100px";
+      const w = t.getBoundingClientRect().width;
+      if (w > 0) t.style.fontSize = `${Math.min(180, Math.floor((b.clientWidth / w) * 100 * 0.98))}px`;
+    };
+    fit();
+    document.fonts?.ready.then(fit).catch(() => {});
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [name]);
+  return (
+    <div ref={box} className="w-full overflow-hidden">
+      <span ref={text} className={`${display} inline-block whitespace-nowrap font-semibold leading-[0.9] text-accent`} style={{ fontSize: 64 }}>{name}</span>
     </div>
   );
 }

@@ -5,7 +5,8 @@ import OnboardingFlow from "./OnboardingFlow";
 import { blueprintDone } from "@/lib/blueprint";
 
 /** Onboarding at /start (November 10; /welcome is the invite link): welcome video, three unlock questions, then the Driven Woman Blueprint. */
-export default async function WelcomePage() {
+export default async function WelcomePage({ searchParams }: { searchParams: Promise<{ paid?: string }> }) {
+  const { paid } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
@@ -21,7 +22,7 @@ export default async function WelcomePage() {
   const videos = Object.fromEntries([...onb.values(), ...sevenX.values()].map((v) => [v.code, v.url]));
   return (
     <section className="mx-auto max-w-md">
-      <OnboardingFlow first={((p?.full_name as string | null) ?? "").split(/\s+/)[0] || "there"} userId={user.id} videos={videos}
+      <OnboardingFlow first={((p?.full_name as string | null) ?? "").split(/\s+/)[0] || "there"} userId={user.id} videos={videos} paid={paid === "1"}
         saved={fresh ? {} : ((as?.answers as Record<string, unknown> | null) ?? {})} />
     </section>
   );
