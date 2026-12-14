@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useDnd } from "@/components/useDnd";
 import Section from "@/components/Section";
 import { deleteEvent, deleteItems, saveDay, saveEvent, saveItems, type CalEvent, type DayNumbers, type PlanItem } from "./items";
@@ -823,7 +824,7 @@ function Count({ label, value, onChange }: { label: string; value: string; onCha
     <div className="flex items-center gap-2">
       <span className="flex-1 text-[14px]">{label}</span>
       <button type="button" onClick={() => step(-1)} className="size-10 rounded-xl border border-border text-[18px]" aria-label={`Less: ${label}`}>−</button>
-      <input inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} className={`${field} w-16 text-center`} aria-label={label} placeholder="0" />
+      <input inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} className={`${field.replace("w-full ", "")} w-16 shrink-0 px-1 text-center`} aria-label={label} placeholder="0" />
       <button type="button" onClick={() => step(1)} className="size-10 rounded-xl border border-border text-[18px]" aria-label={`More: ${label}`}>+</button>
     </div>
   );
@@ -844,8 +845,9 @@ function DayLog({ day, value, checkout, onClose, onSaved }: { day: string; value
     if ("row" in r && r.row) onSaved(r.row as DayNumbers);
     onClose();
   }
-  return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-3 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="Today's numbers">
+  // On the page itself, not inside the planner's white "paper" (its light colors would wash this out).
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="Today's numbers">
       <div className="w-full max-w-sm space-y-3 rounded-[18px] border border-border bg-[#121212] p-4 text-[#f5f5f5]" style={{ colorScheme: "dark" }} onClick={(e) => e.stopPropagation()}>
         <p className="text-[15px] font-semibold">Numbers for {new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</p>
         <Count label="Assessment calls booked" value={f.calls_booked} onChange={(v) => setF({ ...f, calls_booked: v })} />
@@ -863,6 +865,7 @@ function DayLog({ day, value, checkout, onClose, onSaved }: { day: string; value
           <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-border px-4 text-[14px]">Cancel</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
