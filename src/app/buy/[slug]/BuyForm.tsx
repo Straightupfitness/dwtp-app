@@ -117,6 +117,7 @@ function StripePay({ who, payLabel, start, onError }: { who: Who; payLabel: stri
       <PaymentElement options={{
         layout: { type: "accordion", defaultCollapsed: false, radios: "always", spacedAccordionItems: true },
         fields: { billingDetails: { name: "never", email: "never", phone: "never" } },
+        wallets: { link: "never" }, // no second "save my information" email box under the card
       }} />
       <button type="button" onClick={pay} disabled={busy || !stripe} className="min-h-[54px] w-full rounded-[14px] bg-accent text-[17px] font-semibold text-black disabled:opacity-60">
         {busy ? "Processing…" : payLabel}
