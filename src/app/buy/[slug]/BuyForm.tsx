@@ -3,9 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { loadStripe, type Appearance } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 
-type PayPalButtons = { render: (el: HTMLElement) => Promise<void>; close?: () => void };
-type PayPalSdk = { Buttons: (opts: Record<string, unknown>) => PayPalButtons };
-declare global { interface Window { paypal?: PayPalSdk } }
 
 type Who = { first: string; last: string; email: string; phone: string };
 type Started = { order: string; clientSecret: string | null };
@@ -66,32 +63,43 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
         <h2 className="text-[13px] uppercase tracking-[0.15em] text-dim">Payment</h2>
         {stripePromise ? (
           <Elements stripe={stripePromise} options={{ mode: monthly ? "subscription" : "payment", amount: amountCents, currency: "usd", appearance }}>
-            <StripePay who={who} payLabel={payLabel} start={start} onError={setError} />
+            <Pay who={who} payLabel={payLabel} paypal={!!paypalId} start={start} onError={setError} />
           </Elements>
-        ) : !paypalId && <p className="text-[14px] text-[#ff6b6b]">Payments aren&apos;t set up yet. Please contact Michael.</p>}
+        ) : <p className="text-[14px] text-[#ff6b6b]">Payments aren&apos;t set up yet. Please contact Michael.</p>}
         {error && <p className="text-[14px] text-[#ff6b6b]">{error}</p>}
       </div>
-
-      {paypalId && (
-        <div>
-          {stripePromise && <p className="mb-3 text-center text-[13px] uppercase tracking-[0.15em] text-dim">Or</p>}
-          <PayPal clientId={paypalId} monthly={monthly} start={start} onError={setError} />
-        </div>
-      )}
     </div>
   );
 }
 
-/** Stripe's payment form and the Pay button. */
-function StripePay({ who, payLabel, start, onError }: { who: Who; payLabel: string; start: (p: "stripe") => Promise<Started | null>; onError: (m: string | null) => void }) {
+/**
+ * Every way to pay in one list: Stripe's choices (card, Apple Pay, Google Pay, Affirm, Klarna, Afterpay...) and,
+ * right under them in the same style, PayPal. One Pay button underneath for all of them.
+ */
+function Pay({ who, payLabel, paypal, start, onError }: {
+  who: Who; payLabel: string; paypal: boolean; start: (p: "stripe" | "paypal") => Promise<Started | null>; onError: (m: string | null) => void;
+}) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
+  const [usePaypal, setUsePaypal] = useState(false);
+
+  function pickPaypal() {
+    setUsePaypal(true);
+    elements?.getElement("payment")?.collapse(); // un-picks the Stripe choice, like any other row in the list
+  }
 
   async function pay() {
-    if (!stripe || !elements) return;
     setBusy(true); onError(null);
     try {
+      if (usePaypal) {
+        const started = await start("paypal");
+        if (!started) return;
+        const { url } = await post<{ url: string }>("/api/pay/paypal", { order: started.order });
+        window.location.assign(url); // PayPal's page; it sends her back to /buy/done
+        return;
+      }
+      if (!stripe || !elements) return;
       const { error: formError } = await elements.submit(); // checks the card / payment fields first
       if (formError) { onError(formError.message ?? "Check your payment details."); return; }
       const started = await start("stripe");
@@ -113,83 +121,33 @@ function StripePay({ who, payLabel, start, onError }: { who: Who; payLabel: stri
   }
 
   return (
-    <div className="space-y-4">
-      <PaymentElement options={{
-        layout: { type: "accordion", defaultCollapsed: false, radios: "always", spacedAccordionItems: true },
-        fields: { billingDetails: { name: "never", email: "never", phone: "never" } },
-        wallets: { link: "never" }, // no second "save my information" email box under the card
-      }} />
-      <button type="button" onClick={pay} disabled={busy || !stripe} className="min-h-[54px] w-full rounded-[14px] bg-accent text-[17px] font-semibold text-black disabled:opacity-60">
-        {busy ? "Processing…" : payLabel}
+    <div className="space-y-3">
+      <PaymentElement
+        onChange={(e) => { if (!e.collapsed) setUsePaypal(false); }}
+        options={{
+          layout: { type: "accordion", defaultCollapsed: false, radios: "always", spacedAccordionItems: true },
+          fields: { billingDetails: { name: "never", email: "never", phone: "never" } },
+          wallets: { link: "never" }, // no second "save my information" email box under the card
+        }}
+      />
+      {paypal && (
+        <button type="button" onClick={pickPaypal} aria-pressed={usePaypal}
+          className={`w-full rounded-[12px] border bg-[#141414] px-4 text-left transition ${usePaypal ? "border-accent" : "border-[#2a2a2a]"}`}>
+          <span className="flex min-h-[52px] items-center gap-3">
+            <span className={`grid size-[18px] shrink-0 place-items-center rounded-full border-2 ${usePaypal ? "border-accent" : "border-[#6a6a6a]"}`}>
+              {usePaypal && <span className="size-2 rounded-full bg-accent" />}
+            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="https://www.paypalobjects.com/paypal-ui/logos/svg/paypal-mark-color.svg" alt="" width={20} height={20} className="size-5 rounded-[4px] bg-white p-[2px]" />
+            <span className={`text-[15px] font-semibold ${usePaypal ? "text-accent" : "text-[#f5f5f5]"}`}>PayPal</span>
+            <span className="ml-auto text-[13px] text-[#a8a8a8]">Pay now or Pay Later</span>
+          </span>
+          {usePaypal && <span className="block pb-4 text-[14px] leading-relaxed text-[#a8a8a8]">You&apos;ll go to PayPal to finish. You can pay in full or choose Pay Later there.</span>}
+        </button>
+      )}
+      <button type="button" onClick={pay} disabled={busy || (!usePaypal && !stripe)} className="!mt-5 min-h-[54px] w-full rounded-[14px] bg-accent text-[17px] font-semibold text-black disabled:opacity-60">
+        {busy ? "Processing…" : usePaypal ? "Continue to PayPal" : payLabel}
       </button>
     </div>
   );
-}
-
-/** PayPal's own button (and Pay Later), on his PayPal Business account. */
-function PayPal({ clientId, monthly, start, onError }: { clientId: string; monthly: boolean; start: (p: "paypal") => Promise<Started | null>; onError: (m: string | null) => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [ready, setReady] = useState(false);
-  // The newest start/onError, without redrawing PayPal's buttons on every keystroke.
-  const latest = useRef({ start, onError });
-  useEffect(() => { latest.current = { start, onError }; });
-
-  useEffect(() => {
-    const kind = monthly ? "sub" : "once";
-    const src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(clientId)}&currency=USD&components=buttons&disable-funding=card${monthly ? "&vault=true&intent=subscription" : "&intent=capture"}`;
-    let el = document.querySelector<HTMLScriptElement>(`script[data-paypal="${kind}"]`);
-    const loaded = () => setReady(true);
-    if (el && window.paypal) { queueMicrotask(loaded); return; }
-    if (!el) {
-      el = document.createElement("script");
-      el.src = src; el.dataset.paypal = kind; el.async = true;
-      document.head.appendChild(el);
-    }
-    el.addEventListener("load", loaded);
-    return () => el?.removeEventListener("load", loaded);
-  }, [clientId, monthly]);
-
-  useEffect(() => {
-    if (!ready || !box.current || !window.paypal) return;
-    const target = box.current;
-    target.innerHTML = "";
-    let started: Promise<Started | null> | null = null;
-    const fail = (e: unknown) => latest.current.onError((e as Error)?.message ?? "PayPal didn't work. Please try another way to pay.");
-    const orderId = async () => {
-      const s = await started;
-      if (!s) throw new Error("Fill in your details above first.");
-      return s.order;
-    };
-    const style = { layout: "vertical", color: "gold", shape: "rect", label: monthly ? "subscribe" : "paypal", height: 48 };
-    // Before PayPal opens: her details must be filled in (otherwise the fields show what's missing).
-    const onClick = (_: unknown, actions: { resolve: () => void; reject: () => void }) => {
-      started = latest.current.start("paypal").catch((e) => { fail(e); return null; });
-      return started.then((s) => (s ? actions.resolve() : actions.reject()));
-    };
-    const buttons = window.paypal.Buttons(monthly ? {
-      style, onClick,
-      createSubscription: async (_: unknown, actions: { subscription: { create: (o: Record<string, unknown>) => Promise<string> } }) => {
-        const order = await orderId();
-        const { planId } = await post<{ planId: string }>("/api/pay/paypal", { order });
-        return actions.subscription.create({ plan_id: planId, custom_id: order, application_context: { shipping_preference: "NO_SHIPPING", brand_name: "Straight-Up Fitness" } });
-      },
-      onApprove: async (data: { subscriptionID?: string }) => {
-        const { next } = await post<{ next: string }>("/api/pay/paypal/confirm", { order: await orderId(), subscriptionId: data.subscriptionID });
-        window.location.href = next;
-      },
-      onError: fail,
-    } : {
-      style, onClick,
-      createOrder: async () => (await post<{ id: string }>("/api/pay/paypal", { order: await orderId() })).id,
-      onApprove: async (data: { orderID?: string }) => {
-        const { next } = await post<{ next: string }>("/api/pay/paypal/confirm", { order: await orderId(), orderId: data.orderID });
-        window.location.href = next;
-      },
-      onError: fail,
-    });
-    buttons.render(target).catch(fail);
-    return () => { buttons.close?.(); };
-  }, [ready, monthly]);
-
-  return <div ref={box} className="min-h-12" />;
 }

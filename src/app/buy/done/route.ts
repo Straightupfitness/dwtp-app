@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { adminClient, safeError } from "@/lib/supabase/admin";
-import { confirmStripe, orderById } from "@/lib/pay";
+import { confirmPaypal, confirmStripe, orderById } from "@/lib/pay";
 
 /**
  * Where every checkout ends (December 13, Michael): a new client is signed in and starts the program (/start);
@@ -15,7 +15,10 @@ export async function GET(req: NextRequest) {
   if (!order) return to("/login");
   try {
     if (order.status === "started" && order.provider === "stripe") order = await confirmStripe(order);
-  } catch (e) { console.error("checkout done: stripe check failed", safeError(e)); }
+    // Back from PayPal: take the payment (PayPal subscriptions have ids starting "I-").
+    if (order.status === "started" && order.provider === "paypal" && order.provider_ref)
+      order = await confirmPaypal(order, order.provider_ref.startsWith("I-") ? { subscriptionId: order.provider_ref } : { orderId: order.provider_ref });
+  } catch (e) { console.error("checkout done: payment check failed", safeError(e)); }
   if (order.status !== "paid") return to(`/buy/thanks?o=${order.id}`);
 
   const supabase = await createClient();

@@ -8,7 +8,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { adminClient, safeError } from "./supabase/admin";
-import { sendWelcome } from "./invite";
+import { appUrl, sendWelcome } from "./invite";
 import { coachIds, notify } from "./notify";
 import { dollars, priceLine } from "./price";
 
@@ -129,15 +129,35 @@ async function paypal<T>(path: string, init: { method?: string; body?: unknown }
   return j as T;
 }
 
-/** A one-time PayPal order for this checkout. */
-export async function paypalOrder(link: CheckoutLink, order: CheckoutOrder) {
-  const o = await paypal<{ id: string }>("/v2/checkout/orders", { method: "POST", body: {
+/**
+ * December 13 (Michael): PayPal is a choice in the same list as Klarna and Afterpay. Tapping Pay sends her to PayPal
+ * (where she can pay now or pick Pay Later); PayPal sends her back to /buy/done, which takes the payment.
+ * Returns the PayPal page to send her to.
+ */
+export async function paypalStart(link: CheckoutLink, order: CheckoutOrder) {
+  const back = `${appUrl()}/buy/done?o=${order.id}`, cancel = `${appUrl()}/buy/${link.slug}`;
+  const db = adminClient();
+  type Links = { links?: { rel: string; href: string }[] };
+  if (link.kind === "monthly") {
+    const plan = await paypalPlan(link);
+    const sub = await paypal<{ id: string } & Links>("/v1/billing/subscriptions", { method: "POST", body: {
+      plan_id: plan, custom_id: order.id,
+      subscriber: { email_address: order.email, name: { given_name: order.first_name ?? undefined, surname: order.last_name ?? undefined } },
+      application_context: { brand_name: "Straight-Up Fitness", shipping_preference: "NO_SHIPPING", user_action: "SUBSCRIBE_NOW", return_url: back, cancel_url: cancel },
+    } });
+    await db.from("checkout_orders").update({ provider: "paypal", provider_ref: sub.id }).eq("id", order.id);
+    return sub.links?.find((l) => l.rel === "approve")?.href ?? null;
+  }
+  const o = await paypal<{ id: string } & Links>("/v2/checkout/orders", { method: "POST", body: {
     intent: "CAPTURE",
     purchase_units: [{ custom_id: order.id, description: link.name.slice(0, 127), amount: { currency_code: "USD", value: (link.amount_cents / 100).toFixed(2) } }],
-    payment_source: { paypal: { experience_context: { shipping_preference: "NO_SHIPPING", user_action: "PAY_NOW", brand_name: "Straight-Up Fitness" } } },
+    payment_source: { paypal: {
+      email_address: order.email,
+      experience_context: { shipping_preference: "NO_SHIPPING", user_action: "PAY_NOW", brand_name: "Straight-Up Fitness", return_url: back, cancel_url: cancel },
+    } },
   } });
-  await adminClient().from("checkout_orders").update({ provider: "paypal", provider_ref: o.id }).eq("id", order.id);
-  return o.id;
+  await db.from("checkout_orders").update({ provider: "paypal", provider_ref: o.id }).eq("id", order.id);
+  return o.links?.find((l) => l.rel === "payer-action")?.href ?? null;
 }
 
 /** The PayPal monthly plan for a link (made once, the first time someone picks PayPal). */
