@@ -139,7 +139,7 @@ function Pay({ who, payLabel, paypal, start, onError }: {
             </span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="https://www.paypalobjects.com/paypal-ui/logos/svg/paypal-mark-color.svg" alt="" width={20} height={20} className="size-5 rounded-[4px] bg-white p-[2px]" />
-            <span className={`text-[15px] font-semibold ${usePaypal ? "text-accent" : "text-[#f5f5f5]"}`}>PayPal</span>
+            <span className={`text-[15px] font-medium ${usePaypal ? "text-accent" : "text-[#c8c8c8]"}`}>PayPal</span>
             <span className="ml-auto text-[13px] text-[#a8a8a8]">Pay now or Pay Later</span>
           </span>
           {usePaypal && <span className="block pb-4 text-[14px] leading-relaxed text-[#a8a8a8]">You&apos;ll go to PayPal to finish. You can pay in full or choose Pay Later there.</span>}
