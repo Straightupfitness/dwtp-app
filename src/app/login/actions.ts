@@ -4,15 +4,18 @@ import { checkSignInCode, createInvite, createSignInCode } from "@/lib/invite";
 import { createClient } from "@/lib/supabase/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/notify";
+import { createHash, randomBytes } from "crypto";
 
-export type SendResult = { ok: true } | { ok: false; reason: "notfound" | "toomany" | "failed" };
+const sha = (x: string) => createHash("sha256").update(x).digest("hex");
+
+export type SendResult = { ok: true; rid?: string; rs?: string } | { ok: false; reason: "notfound" | "toomany" | "failed" };
 
 /**
  * Sends her a sign-in link by email (through Resend, from Michael's address).
  * The link is a personal link good for 3 days, so it works in any browser or email app,
  * not only the one she typed her email into, and an email app scanning it can't use it up.
  */
-export async function sendSignInLink(raw: string): Promise<SendResult> {
+export async function sendSignInLink(raw: string, standalone = false): Promise<SendResult> {
   const email = raw.trim().toLowerCase();
   if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, reason: "notfound" };
   const admin = adminClient();
@@ -33,7 +36,11 @@ export async function sendSignInLink(raw: string): Promise<SendResult> {
 
   // The button: a personal link that keeps working for 3 days (October 31: one-time links got used up by email
   // apps that open links to scan them, and an older email's link stopped working when she asked for a new one).
-  const link = await createInvite(data.user.id, 3);
+  // December 14 (Ivy): this page waits for her to tap the email's button (in Safari, Mail or another phone) and then
+  // signs itself in too. The secret never leaves this page; the email's link only carries the request's id.
+  const rs = randomBytes(24).toString("base64url");
+  const { data: req } = await admin.from("signin_requests").insert({ user_id: data.user.id, secret_hash: sha(rs), standalone }).select("id").single();
+  const link = `${await createInvite(data.user.id, 3)}${req ? `&r=${req.id}` : ""}`;
 
   const { data: p } = await admin.from("profiles").select("full_name").eq("id", data.user.id).maybeSingle();
   const first = p?.full_name?.split(" ")[0];
@@ -51,7 +58,7 @@ export async function sendSignInLink(raw: string): Promise<SendResult> {
   </div>
 </div>`;
   const sent = await sendEmail(email, "Your DWTP sign-in link", text, undefined, html);
-  return sent ? { ok: true } : { ok: false, reason: "failed" };
+  return sent ? { ok: true, rid: req?.id, rs: req ? rs : undefined } : { ok: false, reason: "failed" };
 }
 
 /**
@@ -76,4 +83,24 @@ export async function signInWithCode(raw: string, rawCode: string): Promise<{ er
   const { error: vErr } = await (await createClient()).auth.verifyOtp({ token_hash: data.properties.hashed_token, type: "magiclink" });
   if (vErr) return { error: "Sign-in hiccup. Tap the button in the email instead, or message Michael." };
   redirect("/");
+}
+
+/**
+ * December 14 (Ivy): the login page asks every few seconds "has she tapped the email's button yet?". Once she has,
+ * this signs in this page too (for 30 minutes after the email; once per email).
+ */
+export async function checkHandoff(rid: string, rs: string): Promise<"wait" | "done" | "expired"> {
+  if (!/^[0-9a-f-]{36}$/.test(rid) || !rs) return "expired";
+  const admin = adminClient();
+  const { data: r } = await admin.from("signin_requests").select("*").eq("id", rid).maybeSingle();
+  if (!r || r.secret_hash !== sha(rs) || r.consumed_at || Date.now() - Date.parse(r.created_at) > 30 * 60_000) return "expired";
+  if (!r.approved_at) return "wait";
+  const { data: claim } = await admin.from("signin_requests").update({ consumed_at: new Date().toISOString() }).eq("id", rid).is("consumed_at", null).select("id").maybeSingle();
+  if (!claim) return "expired";
+  const { data: p } = await admin.from("profiles").select("email").eq("id", r.user_id).single();
+  if (!p?.email) return "expired";
+  const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email: p.email });
+  if (error || !data?.properties?.hashed_token) return "expired";
+  const { error: vErr } = await (await createClient()).auth.verifyOtp({ token_hash: data.properties.hashed_token, type: "magiclink" });
+  return vErr ? "expired" : "done";
 }

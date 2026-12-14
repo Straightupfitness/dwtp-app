@@ -3,9 +3,10 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { sendSignInLink, signInWithCode } from "./actions";
+import { checkHandoff, sendSignInLink, signInWithCode } from "./actions";
 
 const SAVED = "dwtp-signin-sent";
+const LAST = "dwtp-last-email"; // December 14 (Ivy): her email, filled in for her next time
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -13,13 +14,15 @@ export default function LoginPage() {
   const [message, setMessage] = useState("");
   const [code, setCode] = useState("");
   const [codeErr, setCodeErr] = useState("");
+  // December 14 (Ivy): the email that's on its way, so this page can sign itself in once she taps its button.
+  const [wait, setWait] = useState<{ rid: string; rs: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [homeApp, setHomeApp] = useState(false);
   useEffect(() => {
     // October 31: on iPhone the Home Screen app keeps its own sign-in, separate from Safari's.
     setHomeApp(window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true); // eslint-disable-line react-hooks/set-state-in-effect -- read once
   }, []);
-  const homeNote = homeApp && <p className="rounded-[14px] border border-accent/40 bg-accent/10 px-3.5 py-2.5 text-[14px] leading-snug">You&apos;re in the app on your Home Screen. <b>Come back here and type the code</b> from the email. Tapping the button in the email signs in your web browser, not this app.</p>;
+  const homeNote = homeApp && <p className="rounded-[14px] border border-accent/40 bg-accent/10 px-3.5 py-2.5 text-[14px] leading-snug">You&apos;re in the app on your Home Screen. Tap the button in the email, then <b>come back to this app</b>: it signs in by itself. Or type the code from the email here.</p>;
   const router = useRouter();
 
   async function verify(e: React.FormEvent) {
@@ -33,17 +36,40 @@ export default function LoginPage() {
       const { error } = await createClient().auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: "email" });
       if (!error) { forget(); router.replace("/"); return; }
       setCodeErr(r.error);
-    } else forget();
+    } else { forget(); try { localStorage.setItem(LAST, email.trim().toLowerCase()); } catch {} }
     setChecking(false);
   }
   const forget = () => { try { localStorage.removeItem(SAVED); } catch {} };
+  /** The email went out: keep it (and its sign-in request) for when this page reloads, and her email for next time. */
+  function remember(r: { rid?: string; rs?: string }) {
+    const e = email.trim().toLowerCase();
+    try { localStorage.setItem(SAVED, JSON.stringify({ email: e, at: Date.now(), rid: r.rid, rs: r.rs })); localStorage.setItem(LAST, e); } catch {}
+    setWait(r.rid && r.rs ? { rid: r.rid, rs: r.rs } : null);
+  }
+  // December 14 (Ivy): while the email is out, ask every few seconds (and whenever she comes back to this app) whether
+  // she has tapped its button. Then this page is signed in too, even the Home Screen app.
+  useEffect(() => {
+    if (state !== "sent" || !wait) return;
+    let stop = false;
+    const check = async () => {
+      if (stop || document.visibilityState === "hidden") return;
+      const r = await checkHandoff(wait.rid, wait.rs).catch(() => "wait" as const);
+      if (stop) return;
+      if (r === "done") { stop = true; forget(); window.location.replace("/"); }
+      else if (r === "expired") stop = true;
+    };
+    const t = setInterval(check, 3000);
+    document.addEventListener("visibilitychange", check);
+    return () => { stop = true; clearInterval(t); document.removeEventListener("visibilitychange", check); };
+  }, [state, wait]);
 
   // October 31: on iPhone the Home Screen app often reloads while she's in Mail, which used to drop her back on the
   // email box (and asking again sent a new code). Remember that an email went out, for 2 hours.
   useEffect(() => {
     try {
-      const s = JSON.parse(localStorage.getItem(SAVED) ?? "null") as { email: string; at: number } | null;
-      if (s && Date.now() - s.at < 2 * 3_600_000) { setEmail(s.email); setState("sent"); } // eslint-disable-line react-hooks/set-state-in-effect -- read once
+      const s = JSON.parse(localStorage.getItem(SAVED) ?? "null") as { email: string; at: number; rid?: string; rs?: string } | null;
+      if (s && Date.now() - s.at < 2 * 3_600_000) { setEmail(s.email); setState("sent"); setWait(s.rid && s.rs ? { rid: s.rid, rs: s.rs } : null); } // eslint-disable-line react-hooks/set-state-in-effect -- read once
+      else { const last = localStorage.getItem(LAST); if (last) setEmail(last); }
     } catch {}
   }, []);
 
@@ -58,7 +84,7 @@ export default function LoginPage() {
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setState("sending");
-    const r = await sendSignInLink(email).catch(() => ({ ok: false as const, reason: "failed" as const }));
+    const r = await sendSignInLink(email, homeApp).catch(() => ({ ok: false as const, reason: "failed" as const }));
     if (!r.ok) {
       setMessage(r.reason === "notfound"
         ? "I couldn't find that email. Use the email you signed up with, or message Michael."
@@ -66,7 +92,7 @@ export default function LoginPage() {
           ? "Several sign-in emails were just sent. Check your inbox (and spam), or wait 15 minutes and try again."
           : "The email didn't go out. Try again in a minute, or message Michael.");
     }
-    if (r.ok) { try { localStorage.setItem(SAVED, JSON.stringify({ email: email.trim().toLowerCase(), at: Date.now() })); } catch {} }
+    if (r.ok) remember(r);
     setState(r.ok ? "sent" : "error");
   }
 
@@ -74,8 +100,8 @@ export default function LoginPage() {
   const [resendMsg, setResendMsg] = useState("");
   async function sendAgain() {
     setResend("sending"); setResendMsg("");
-    const r = await sendSignInLink(email).catch(() => ({ ok: false as const, reason: "failed" as const }));
-    if (r.ok) { setResend("sent"); try { localStorage.setItem(SAVED, JSON.stringify({ email: email.trim().toLowerCase(), at: Date.now() })); } catch {} return; }
+    const r = await sendSignInLink(email, homeApp).catch(() => ({ ok: false as const, reason: "failed" as const }));
+    if (r.ok) { setResend("sent"); remember(r); return; }
     setResend("");
     setResendMsg(r.reason === "toomany" ? "Several emails were just sent. Check your inbox and spam, or wait 15 minutes. Or text Michael for a code."
       : r.reason === "notfound" ? "I couldn't find that email. Tap “Wrong email? Change it”." : "The email didn't go out. Try again in a minute, or text Michael for a code.");
