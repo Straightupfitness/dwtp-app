@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { coachIds, notify } from "@/lib/notify";
+import { sendWeeklyReport } from "@/lib/weekly-report";
 
 export const dynamic = "force-dynamic";
 const TZ = "America/Los_Angeles";
@@ -51,5 +52,14 @@ export async function GET(req: Request) {
       sent++;
     }
   }
-  return NextResponse.json({ ok: true, checked: evs?.length ?? 0, sent });
+  // December 13 (Michael): his weekly report email, Sunday from 8 am Los Angeles time (once per Sunday).
+  let report: string | null = null;
+  if (now.dow === 0 && now.min >= 8 * 60) {
+    const { data: last } = await db.from("app_config").select("value").eq("key", "weekly_report_sent").maybeSingle();
+    if (last?.value !== now.date) {
+      await db.from("app_config").upsert({ key: "weekly_report_sent", value: now.date });
+      try { report = `sent ${(await sendWeeklyReport(now.date)).sent}`; } catch (e) { report = `failed: ${(e as Error).message}`; console.error("weekly report failed", e); }
+    }
+  }
+  return NextResponse.json({ ok: true, checked: evs?.length ?? 0, sent, report });
 }

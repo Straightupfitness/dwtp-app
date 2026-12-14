@@ -83,3 +83,28 @@ export async function deleteEvent(id: string) {
   const { error } = await db.from("kpi_events").delete().eq("id", id);
   return error ? { error: error.message } : { ok: true };
 }
+
+/**
+ * December 13 (Michael): his numbers for one day, logged on the calendar. Sales from the checkout pages are counted by
+ * themselves; other_revenue is anything else he sold that day (cash, the gym, SamCart…).
+ */
+export type DayNumbers = {
+  day: string; calls_booked: number | null; calls_held: number | null; other_revenue: number | null; content_posted: number | null; note: string | null;
+};
+
+export async function saveDay(d: DayNumbers) {
+  const db = await coach();
+  if (!db) return { error: "Coach only" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.day)) return { error: "Bad date" };
+  const n = (v: unknown, money = false) => {
+    if (v === null || v === undefined || v === "") return null;
+    const x = Number(String(v).replace(/[$,\s]/g, ""));
+    return Number.isFinite(x) && x >= 0 ? (money ? Math.round(x * 100) / 100 : Math.round(x)) : null;
+  };
+  const row = {
+    day: d.day, calls_booked: n(d.calls_booked), calls_held: n(d.calls_held), other_revenue: n(d.other_revenue, true),
+    content_posted: n(d.content_posted), note: String(d.note ?? "").trim().slice(0, 500) || null, updated_at: new Date().toISOString(),
+  };
+  const { error } = await db.from("kpi_daily").upsert(row, { onConflict: "day" });
+  return error ? { error: error.message } : { ok: true, row };
+}

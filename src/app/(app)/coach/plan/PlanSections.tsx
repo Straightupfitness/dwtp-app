@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import PlanView from "./PlanView";
 import Outline from "../outline/Outline";
 import FlowView from "../flowcharts/FlowView";
-import type { CalEvent, PlanItem } from "../kpis/items";
+import type { CalEvent, DayNumbers, PlanItem } from "../kpis/items";
 import type { OItem } from "../outline/actions";
 import type { FlowChart, FlowEdge, FlowNode } from "@/lib/flow";
 
@@ -43,9 +43,9 @@ function useJson<T>(url: string) {
 }
 
 function Schedule() {
-  const { data, err } = useJson<{ items: PlanItem[]; events: CalEvent[] }>("/api/coach/plan-data");
+  const { data, err } = useJson<{ items: PlanItem[]; events: CalEvent[]; daily?: DayNumbers[]; sales?: Record<string, number> }>("/api/coach/plan-data");
   if (err) return <Note t={err} />;
-  return data ? <PlanView items={data.items} events={data.events} /> : <Loading />;
+  return data ? <PlanView items={data.items} events={data.events} daily={data.daily} sales={data.sales} /> : <Loading />;
 }
 type Packed = [string, string | null, string, string | null, number, boolean, boolean][];
 /** Workflowy straight from the database (one call, SQL 0068), skipping the app's server; falls back to the server. */

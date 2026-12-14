@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDnd } from "@/components/useDnd";
 import Section from "@/components/Section";
-import { deleteEvent, deleteItems, saveEvent, saveItems, type CalEvent, type PlanItem } from "./items";
+import { deleteEvent, deleteItems, saveDay, saveEvent, saveItems, type CalEvent, type DayNumbers, type PlanItem } from "./items";
 
 /**
  * November 19 (Michael): his planner on the KPIs tab. November 20: the Eisenhower matrix, where every box is an outline
@@ -137,7 +137,7 @@ const BOXES: { box: Box; title: string; sub: string; color: string }[] = [
 const PROJECTS = { box: null as Box, title: "Projects", sub: "Your big projects. Drag their tasks into the boxes above.", color: "#c084fc" };
 
 /** The whole matrix: four boxes and Projects, each an outline, with drag and drop between them. */
-export function Matrix({ plan, events = [] }: { plan: Plan; events?: CalEvent[] }) {
+export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Plan; events?: CalEvent[]; daily?: DayNumbers[]; sales?: Record<string, number> }) {
   const items = useMemo(() => plan.items.filter((i) => i.kind === "outline"), [plan.items]);
   // November 20: Plan of attack goals (kind "action": the goal's name, and its done-by date in sched_at). Their steps are
   // outline lines under them.
@@ -231,7 +231,7 @@ export function Matrix({ plan, events = [] }: { plan: Plan; events?: CalEvent[] 
       <Section title="Plan of attack" icon="targets">
         <PlanOfAttack goals={goals} plan={plan} shared={shared} />
       </Section>
-      <Section title="Calendar" icon="calendar"><Scheduler plan={plan} items={items} dnd={dnd} events={events} /></Section>
+      <Section title="Calendar" icon="calendar"><Scheduler plan={plan} items={items} dnd={dnd} events={events} daily={daily} sales={sales} /></Section>
       <Section title="Eisenhower matrix" icon="checkins">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={plan.undo} disabled={!plan.canUndo} title="Undo (⌘Z)" aria-label="Undo" className="min-h-10 rounded-xl border border-border px-3 text-[13px] disabled:opacity-35">↶ Undo</button>
@@ -487,7 +487,10 @@ const timeLabel = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", 
  * November 20 (Michael): a week (today first) from 5 AM to 9 PM. Drag a task from the matrix onto a day and time; drag a
  * block to move it; tap it to change how long it is, finish it, or take it off. The task stays in its box too.
  */
-function Scheduler({ plan, items, dnd, events }: { plan: Plan; items: PlanItem[]; dnd: ReturnType<typeof useDnd>; events: CalEvent[] }) {
+function Scheduler({ plan, items, dnd, events, daily, sales }: { plan: Plan; items: PlanItem[]; dnd: ReturnType<typeof useDnd>; events: CalEvent[]; daily: DayNumbers[]; sales: Record<string, number> }) {
+  // December 13 (Michael): his numbers for each day (tap a day's "numbers" box to log them).
+  const [nums, setNums] = useState(() => new Map(daily.map((d) => [d.day, d])));
+  const [dayOpen, setDayOpen] = useState<string | null>(null);
   const [evs, setEvs] = useState(events);
   const [seenEvents, setSeenEvents] = useState(events);
   if (seenEvents !== events) { setSeenEvents(events); setEvs(events); }
@@ -543,6 +546,25 @@ function Scheduler({ plan, items, dnd, events }: { plan: Plan; items: PlanItem[]
               ))}
             </div>
           ))}
+          {/* December 13: the day's numbers (calls booked and held, sales, content posted) */}
+          <p className="pt-0.5 text-right text-[9px] uppercase tracking-wide text-dim">numbers</p>
+          {days.map((d) => {
+            const day = ymd(d), n = nums.get(day), sold = (sales[day] ?? 0) + Number(n?.other_revenue ?? 0);
+            const any = n && (n.calls_booked != null || n.calls_held != null || n.content_posted != null || n.other_revenue != null);
+            if (day > today) return <div key={`n-${day}`} className="border-l border-border" />;
+            return (
+              <button key={`n-${day}`} type="button" onClick={() => setDayOpen(day)}
+                className={`mx-0.5 mb-1 rounded-md border px-1 py-0.5 text-left text-[10px] leading-[1.35] ${any || sold ? "border-[#22c55e]/50 bg-[#0f2418] text-[#c9f5d8]" : "border-dashed border-border text-dim"}`}>
+                {any || sold ? (
+                  <>
+                    <span className="block">📞 {n?.calls_booked ?? 0} booked · {n?.calls_held ?? 0} held</span>
+                    <span className="block">💵 ${Math.round(sold).toLocaleString("en-US")}</span>
+                    <span className="block">🎥 {n?.content_posted ?? 0} posted</span>
+                  </>
+                ) : day === today ? "+ Log today" : "+ Log"}
+              </button>
+            );
+          })}
           {/* The hours down the side */}
           <div className="relative" style={{ height }}>
             {Array.from({ length: LAST - FIRST + 1 }, (_, k) => <span key={k} className="absolute right-1 -translate-y-1/2 text-[10px] text-dim" style={{ top: k * HOUR_PX + (k ? 0 : 6) }}>{hourLabel(FIRST + k)}</span>)}
@@ -588,6 +610,8 @@ function Scheduler({ plan, items, dnd, events }: { plan: Plan; items: PlanItem[]
         </div>
       </div>
       <Repeats evs={evs} setEvs={setEvs} open={openEv} setOpen={setOpenEv} newAt={newAt} clearNew={() => setNewAt(null)} />
+      {dayOpen && <DayLog key={dayOpen} day={dayOpen} value={nums.get(dayOpen)} checkout={sales[dayOpen] ?? 0} onClose={() => setDayOpen(null)}
+        onSaved={(row) => setNums((m) => new Map(m).set(row.day, row))} />}
       {openItem && openItem.sched_at && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-3 sm:items-center" onClick={() => setOpen(null)} role="dialog" aria-modal="true" aria-label="Scheduled task">
           <div className="w-full max-w-sm space-y-2.5 rounded-[18px] border border-border bg-[#121212] p-4" onClick={(e) => e.stopPropagation()}>
@@ -786,6 +810,58 @@ function PlanOfAttack({ goals, plan, shared }: { goals: PlanItem[]; plan: Plan; 
         {goals.length < 5 && (
           <button type="button" onClick={add} className="min-h-40 rounded-xl border border-dashed border-[#3a3a3a] text-[13px] font-semibold text-accent">+ Add {goals.length ? `a ${["", "second", "third", "fourth", "fifth"][goals.length]} goal` : "your first goal"}</button>
         )}
+      </div>
+    </div>
+  );
+}
+
+const field = "min-h-11 w-full rounded-xl border border-border bg-[#1a1a1a] px-3 text-[16px] text-white outline-none focus:border-accent";
+/** A number with − and + buttons. */
+function Count({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const step = (by: number) => onChange(String(Math.max(0, (Number(value) || 0) + by)));
+  return (
+    <div className="flex items-center gap-2">
+      <span className="flex-1 text-[14px]">{label}</span>
+      <button type="button" onClick={() => step(-1)} className="size-10 rounded-xl border border-border text-[18px]" aria-label={`Less: ${label}`}>−</button>
+      <input inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} className={`${field} w-16 text-center`} aria-label={label} placeholder="0" />
+      <button type="button" onClick={() => step(1)} className="size-10 rounded-xl border border-border text-[18px]" aria-label={`More: ${label}`}>+</button>
+    </div>
+  );
+}
+
+/** December 13 (Michael): log one day's numbers. Checkout-page sales are already counted; add any other sales. */
+function DayLog({ day, value, checkout, onClose, onSaved }: { day: string; value?: DayNumbers; checkout: number; onClose: () => void; onSaved: (d: DayNumbers) => void }) {
+  const str = (x: number | null | undefined) => (x == null ? "" : String(x));
+  const [f, setF] = useState({ calls_booked: str(value?.calls_booked), calls_held: str(value?.calls_held), other_revenue: str(value?.other_revenue), content_posted: str(value?.content_posted), note: value?.note ?? "" });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true); setErr(null);
+    const r = await saveDay({ day, calls_booked: f.calls_booked === "" ? null : Number(f.calls_booked), calls_held: f.calls_held === "" ? null : Number(f.calls_held),
+      other_revenue: f.other_revenue === "" ? null : Number(f.other_revenue.replace(/[$,\s]/g, "")), content_posted: f.content_posted === "" ? null : Number(f.content_posted), note: f.note });
+    setBusy(false);
+    if ("error" in r && r.error) { setErr(r.error); return; }
+    if ("row" in r && r.row) onSaved(r.row as DayNumbers);
+    onClose();
+  }
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-3 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="Today's numbers">
+      <div className="w-full max-w-sm space-y-3 rounded-[18px] border border-border bg-[#121212] p-4 text-[#f5f5f5]" style={{ colorScheme: "dark" }} onClick={(e) => e.stopPropagation()}>
+        <p className="text-[15px] font-semibold">Numbers for {new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</p>
+        <Count label="Assessment calls booked" value={f.calls_booked} onChange={(v) => setF({ ...f, calls_booked: v })} />
+        <Count label="Calls held" value={f.calls_held} onChange={(v) => setF({ ...f, calls_held: v })} />
+        <Count label="Content posted" value={f.content_posted} onChange={(v) => setF({ ...f, content_posted: v })} />
+        <div className="space-y-1">
+          <p className="text-[14px]">Sales revenue</p>
+          <p className="text-[12px] text-[#a8a8a8]">From your checkout pages: <b className="text-white">${checkout.toLocaleString("en-US")}</b> (counted by itself)</p>
+          <input inputMode="decimal" value={f.other_revenue} onChange={(e) => setF({ ...f, other_revenue: e.target.value })} className={field} placeholder="Other sales today ($): cash, gym, SamCart…" aria-label="Other sales revenue" />
+        </div>
+        <input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} className={field} placeholder="Note (optional)" aria-label="Note" />
+        {err && <p className="text-[13px] text-[#ff6b6b]">{err}</p>}
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={save} className="min-h-11 flex-1 rounded-xl bg-[#f5a623] text-[15px] font-semibold text-black disabled:opacity-60">{busy ? "Saving…" : "Save"}</button>
+          <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-border px-4 text-[14px]">Cancel</button>
+        </div>
       </div>
     </div>
   );
