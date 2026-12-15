@@ -6,7 +6,7 @@ import { audienceCount, deleteBroadcast, duplicateBroadcast, saveBroadcast, save
 export type Broadcast = { id: string; subject: string; preheader: string | null; body: string; include_tags: string[]; exclude_tags: string[];
   status: "draft" | "scheduled" | "sending" | "sent" | "failed"; send_at: string | null; sent_at: string | null; recipients: number; error: string | null; created_at: string };
 export type Stats = Record<string, { sent: number; delivered: number; failed: number; opened: number; clicked: number }>;
-type Settings = { from_name: string; from: string; reply_to: string; postal: string };
+type Settings = { from_name: string; from: string; reply_to: string; postal: string; track_clicks: boolean };
 type Contacts = { total: number; subscribed: number; unsubscribed: number; tags: [string, number][] };
 
 const input = "min-h-11 w-full rounded-xl border border-border bg-[#141414] px-3 text-[15px] text-white outline-none focus:border-accent";
@@ -133,6 +133,10 @@ function SettingsForm({ value, onDone }: { value: Settings; onDone: () => void }
         <label className="block text-[13px] text-dim">Replies go to (optional)<input className={input} value={v.reply_to} onChange={(e) => setV({ ...v, reply_to: e.target.value })} placeholder="Same as From" /></label>
         <label className="block text-[13px] text-dim">Mailing address (required by law)<input className={input} value={v.postal} onChange={(e) => setV({ ...v, postal: e.target.value })} placeholder="P.O. Box 123, Hot Springs, AR 71901" /></label>
       </div>
+      <label className="flex items-start gap-2 text-[13px] text-dim">
+        <input type="checkbox" checked={v.track_clicks} onChange={(e) => setV({ ...v, track_clicks: e.target.checked })} className="mt-0.5 size-4 accent-[#f5a623]" />
+        <span>Track clicks. Turn this on only after <b className="text-text">HTTPS tracking</b> is on in Mailgun (Domain settings → Tracking), or tapping a link shows a security warning.</span>
+      </label>
       {err && <p className="text-[13px] text-[#ff6b6b]">{err}</p>}
       <button type="button" disabled={busy} className="min-h-11 w-full rounded-xl bg-accent font-semibold text-black disabled:opacity-60"
         onClick={() => start(async () => { const r = await saveEmailSettings(v); if (r.error) setErr(r.error); else onDone(); })}>{busy ? "Saving…" : "Save"}</button>

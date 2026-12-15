@@ -15,11 +15,14 @@ export const mgDomain = () => process.env.MAILGUN_DOMAIN?.trim() || "mail.straig
 const mgBase = () => (process.env.MAILGUN_REGION?.trim().toLowerCase() === "eu" ? "https://api.eu.mailgun.net" : "https://api.mailgun.net");
 export const mailgunReady = () => !!process.env.MAILGUN_API_KEY;
 
-export type EmailSettings = { from_name: string; from: string; reply_to: string; postal: string };
+export type EmailSettings = { from_name: string; from: string; reply_to: string; postal: string; track_clicks: boolean };
 export async function emailSettings(): Promise<EmailSettings> {
-  const { data } = await adminClient().from("app_config").select("key, value").in("key", ["email_from_name", "email_from", "email_reply_to", "email_postal"]);
+  const { data } = await adminClient().from("app_config").select("key, value").in("key", ["email_from_name", "email_from", "email_reply_to", "email_postal", "email_track_clicks"]);
   const m = new Map((data ?? []).map((r) => [r.key as string, (r.value as string) ?? ""]));
-  return { from_name: m.get("email_from_name") || "Michael Duivis", from: m.get("email_from") || `michael@${mgDomain()}`, reply_to: m.get("email_reply_to") || "", postal: m.get("email_postal") || "" };
+  return { from_name: m.get("email_from_name") || "Michael Duivis", from: m.get("email_from") || `michael@${mgDomain()}`, reply_to: m.get("email_reply_to") || "", postal: m.get("email_postal") || "",
+    // December 14: click tracking rewrites links through Mailgun; only once its tracking address has HTTPS turned on
+    // (otherwise browsers warn "this site doesn't support a secure connection").
+    track_clicks: m.get("email_track_clicks") === "1" };
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -84,7 +87,7 @@ async function mgSend(rcpts: Recipient[], subject: string, html: string, text: s
   f.append("h:List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
   f.append("o:tracking", "yes");
   f.append("o:tracking-opens", "yes");
-  f.append("o:tracking-clicks", "htmlonly");
+  f.append("o:tracking-clicks", s.track_clicks ? "htmlonly" : "no");
   f.append("v:contact", "%recipient.cid%");
   if (broadcastId) { f.append("v:broadcast", broadcastId); f.append("o:tag", "broadcast"); } else f.append("o:tag", "test");
   const r = await fetch(`${mgBase()}/v3/${mgDomain()}/messages`, { method: "POST", body: f, headers: { Authorization: `Basic ${Buffer.from(`api:${key}`).toString("base64")}` } });

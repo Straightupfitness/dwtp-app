@@ -62,12 +62,12 @@ export async function duplicateBroadcast(id: string) {
   return error ? { error: error.message } : { id: data.id as string };
 }
 
-export async function saveEmailSettings(s: { from_name: string; from: string; reply_to: string; postal: string }) {
+export async function saveEmailSettings(s: { from_name: string; from: string; reply_to: string; postal: string; track_clicks?: boolean }) {
   await coachDb();
   const db = adminClient(); // app_config is server-only
   if (s.from && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.from.trim())) return { error: "The From address doesn't look right." };
   if (s.reply_to && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.reply_to.trim())) return { error: "The reply-to address doesn't look right." };
-  const rows = [["email_from_name", s.from_name], ["email_from", s.from], ["email_reply_to", s.reply_to], ["email_postal", s.postal]].map(([key, value]) => ({ key, value: value.trim() }));
+  const rows = [["email_from_name", s.from_name], ["email_from", s.from], ["email_reply_to", s.reply_to], ["email_postal", s.postal], ["email_track_clicks", s.track_clicks ? "1" : "0"]].map(([key, value]) => ({ key, value: value.trim() }));
   const { error } = await db.from("app_config").upsert(rows);
   revalidatePath("/coach/training");
   return error ? { error: error.message } : { ok: true };
