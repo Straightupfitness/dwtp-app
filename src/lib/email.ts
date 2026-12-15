@@ -156,8 +156,8 @@ export async function unsubscribe(contactId: string, reason: "link" | "complaint
   const { data: c } = await db.from("contacts").update({ subscribed: false, unsub_reason: reason, unsub_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq("id", contactId).eq("subscribed", true).select("ghl_id").maybeSingle();
   if (c?.ghl_id && reason !== "bounce") {
-    await ghl(`/contacts/${encodeURIComponent(c.ghl_id as string)}`, { method: "PUT", body: { dndSettings: { Email: { status: "active", message: "Unsubscribed in the DWTP app" } } } })
-      .catch((e) => console.error("GoHighLevel unsubscribe failed (needs Contacts edit on the key)", (e as Error).message));
+    await ghl(`/contacts/${encodeURIComponent(c.ghl_id as string)}`, { method: "PUT", write: true, body: { dndSettings: { Email: { status: "active", message: "Unsubscribed in the DWTP app" } } } })
+      .catch((e) => console.error("GoHighLevel unsubscribe failed (needs GHL_WRITE_TOKEN)", (e as Error).message));
   }
   return !!c;
 }

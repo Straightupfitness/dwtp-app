@@ -13,8 +13,11 @@ export async function ghlLocation() {
   return (data?.value as string | undefined) ?? null;
 }
 
-export async function ghl<T = unknown>(path: string, init: { method?: string; body?: unknown; version?: string } = {}): Promise<T> {
-  const token = process.env.GHL_TOKEN?.replace(/\s+/g, "");
+export async function ghl<T = unknown>(path: string, init: { method?: string; body?: unknown; version?: string; write?: boolean } = {}): Promise<T> {
+  // December 14: changes (only marking unsubscribes) use a second key with just "Contacts (edit)", GHL_WRITE_TOKEN,
+  // because GoHighLevel doesn't let a key's permissions change after it's made.
+  const token = (init.write ? process.env.GHL_WRITE_TOKEN : process.env.GHL_TOKEN)?.replace(/\s+/g, "");
+  if (!token && init.write) throw new Error("GHL_WRITE_TOKEN is not set in Vercel.");
   if (!token) throw new Error("GHL_TOKEN is not set in Vercel.");
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(`${BASE}${path}`, {
