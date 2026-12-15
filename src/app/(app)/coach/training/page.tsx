@@ -5,22 +5,25 @@ import SmoothDrawers from "@/components/SmoothDrawers";
 import WorkoutsBody from "../workouts/WorkoutsBody";
 import ProgramBody from "../program/ProgramBody";
 import OffersSection from "../checkout/OffersSection";
+import EmailSection from "../email/EmailSection";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
- * December 13 (Michael): the Admin tab (was Training). Offers (his checkout pages and sales) on top, then Workouts
+ * December 13 (Michael): the Admin tab (was Training). Offers (his checkout pages and sales) on top, then Email, Workouts
  * and Program. Collapsible sections, closed by default (Offers opens when he comes here from a sale).
  */
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ offers?: string; paid?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ offers?: string; paid?: string; email?: string }> }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   const { data: me } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
   if (me?.role !== "coach") redirect("/workouts");
-  const { offers, paid } = await searchParams;
+  const { offers, paid, email } = await searchParams;
   return (
     <section className="mx-auto max-w-5xl space-y-6 pb-28">
       <BigSection eyebrow="Checkout pages and sales" title="Offers" open={!!offers || !!paid}><OffersSection paid={paid ?? null} /></BigSection>
+      <BigSection eyebrow="Contacts and broadcasts" title="Email" open={!!email}><EmailSection /></BigSection>
       <BigSection eyebrow="Your library" title="Workouts" open={false}><WorkoutsBody inTraining /></BigSection>
       <BigSection eyebrow="The Driven Woman Transformation Program" title="Program" open={false}><ProgramBody inTraining /></BigSection>
       <SmoothDrawers />

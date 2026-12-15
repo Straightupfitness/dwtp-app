@@ -44,3 +44,37 @@ export async function ghlContacts(loc: string) {
   }
   return all;
 }
+
+/**
+ * One step of the contacts import: up to 2,000 contacts after `after` (GoHighLevel's paging marker), saved into the
+ * app's contacts. Returns the next marker (null when done).
+ */
+export async function ghlImportStep(loc: string, after: unknown[] | null) {
+  type C = { id: string; email?: string; phone?: string; firstName?: string; lastName?: string; tags?: string[]; dnd?: boolean;
+    dndSettings?: Record<string, { status?: string }>; dateAdded?: string; searchAfter?: unknown[] };
+  const got: C[] = [];
+  let next: unknown[] | null = after, total: number | null = null, done = false;
+  for (let i = 0; i < 4; i++) {
+    const j = await ghl<{ contacts?: C[]; total?: number }>("/contacts/search", { method: "POST", body: { locationId: loc, pageLimit: 500, ...(next ? { searchAfter: next } : {}) } });
+    const list = j.contacts ?? [];
+    if (typeof j.total === "number") total = j.total;
+    got.push(...list);
+    next = list.length ? list[list.length - 1].searchAfter ?? null : null;
+    if (list.length < 500 || !next) { done = true; break; }
+  }
+  const seen = new Set<string>();
+  const rows = got.flatMap((c) => {
+    const email = (c.email ?? "").trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || seen.has(email)) return [];
+    seen.add(email);
+    const unsub = !!c.dnd || c.dndSettings?.Email?.status === "active";
+    return [{ email, first: c.firstName ?? "", last: c.lastName ?? "", phone: c.phone ?? "", tags: c.tags ?? [], unsub, ghl_id: c.id, added: c.dateAdded ?? "" }];
+  });
+  let saved = 0;
+  for (let i = 0; i < rows.length; i += 1000) {
+    const { data, error } = await adminClient().rpc("import_contacts", { rows: rows.slice(i, i + 1000) });
+    if (error) throw new Error(`saving contacts: ${error.message}`);
+    saved += Number(data ?? 0);
+  }
+  return { read: got.length, saved, total, next: done ? null : next };
+}

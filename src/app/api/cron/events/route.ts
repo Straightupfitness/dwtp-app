@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { coachIds, notify } from "@/lib/notify";
 import { sendWeeklyReport } from "@/lib/weekly-report";
+import { sendDueBroadcasts } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 const TZ = "America/Los_Angeles";
@@ -20,6 +21,8 @@ const time = (m: number) => new Date(Date.UTC(2000, 0, 1, Math.floor(m / 60), m 
  * (SQL 41) with a private token. Any timed event (one-time or weekly) with a reminder set sends a push to his phone
  * once its reminder time has come and the event hasn't started yet. Each reminder goes once (dedupe key).
  */
+export const maxDuration = 60;
+
 export async function GET(req: Request) {
   const db = adminClient();
   const { data: tok } = await db.from("app_config").select("value").eq("key", "events_cron_token").maybeSingle();
@@ -61,5 +64,7 @@ export async function GET(req: Request) {
       try { report = `sent ${(await sendWeeklyReport(now.date)).sent}`; } catch (e) { report = `failed: ${(e as Error).message}`; console.error("weekly report failed", e); }
     }
   }
-  return NextResponse.json({ ok: true, checked: evs?.length ?? 0, sent, report });
+  // December 14: scheduled email broadcasts whose time has come.
+  const broadcasts = await sendDueBroadcasts().catch((e) => { console.error("scheduled broadcasts failed", e); return -1; });
+  return NextResponse.json({ ok: true, checked: evs?.length ?? 0, sent, report, broadcasts });
 }
