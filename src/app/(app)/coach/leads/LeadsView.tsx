@@ -413,7 +413,7 @@ function DetailsBox({ l, onClose, onSaved }: { l: Lead; onClose: () => void; onS
         className="w-full max-w-sm space-y-2.5 rounded-[20px] border border-border bg-[#121212] p-4">
         <div className="flex items-baseline justify-between">
           <h2 className="font-[family-name:var(--font-display)] text-xl uppercase">{`${l.first_name} ${l.last_name}`.trim() || "Details"}</h2>
-          {l.contact_id && <a href={`/coach/contacts/${l.contact_id}`} className="ml-auto mr-2 text-[13px] text-accent underline">Contact card</a>}
+          {l.contact_id && <Link href={`/coach/contacts/${l.contact_id}`} className="ml-auto mr-2 text-[13px] text-accent underline">Contact card</Link>}
           <button type="button" onClick={onClose} className="min-h-9 px-2 text-dim" aria-label="Close">✕</button>
         </div>
         <label className="flex flex-col gap-1 text-[12px] text-dim">Type<TypePick v={f.lead_type} onPick={(v) => setF({ ...f, lead_type: v })} /></label>
