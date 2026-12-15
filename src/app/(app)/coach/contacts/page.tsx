@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 const PER = 50;
 const STAGES = [["all", "Everyone"], ["subscriber", "Subscribers"], ["lead", "Leads"], ["client", "Clients"], ["unsub", "Unsubscribed"]] as const;
 const BADGE: Record<string, string> = { subscriber: "bg-[#1f1f1f] text-[#cfcfcf]", lead: "bg-[#3a2a08] text-[#ffcc75]", client: "bg-[#14532d] text-[#bbf7d0]" };
-const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "–");
+const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Los_Angeles" }) : "–");
 
 /**
  * December 14 (Michael): everyone in one list: subscribers, leads and clients, each with one card. 50 at a time,
