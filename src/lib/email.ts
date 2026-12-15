@@ -68,6 +68,9 @@ You're getting this because you signed up with Straight-Up Fitness. <a href="%re
 export const emailText = (body: string, s: EmailSettings) =>
   `${renderText(body)}\n\n--\n${s.from_name}${s.postal ? `, ${s.postal}` : ""}\nUnsubscribe: %recipient.unsub%`;
 
+/** "cindy" → "Cindy", "MARIA" → "Maria" (names in the list are typed every which way). */
+const cap = (w: string) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : "");
+
 type Recipient = { email: string; first: string; unsub: string; unsubp: string; cid: string };
 
 /** One Mailgun call for up to 1,000 people, each getting her own name and unsubscribe link. */
@@ -128,7 +131,7 @@ export async function sendBroadcast(id: string) {
       const skipped = rows.filter((r) => !r.contacts.subscribed).map((r) => r.contact_id);
       if (skipped.length) await db.from("email_sends").update({ status: "failed", failed_reason: "unsubscribed before sending" }).eq("broadcast_id", id).in("contact_id", skipped);
       if (live.length) {
-        await mgSend(live.map((r) => ({ email: r.contacts.email, first: (r.contacts.first_name ?? "").trim().split(/\s+/)[0] || "there", unsub: unsubUrl(r.contacts.unsub_token), unsubp: unsubPost(r.contacts.unsub_token), cid: r.contact_id })),
+        await mgSend(live.map((r) => ({ email: r.contacts.email, first: cap((r.contacts.first_name ?? "").trim().split(/\s+/)[0]) || "there", unsub: unsubUrl(r.contacts.unsub_token), unsubp: unsubPost(r.contacts.unsub_token), cid: r.contact_id })),
           b.subject, html, text, s, id);
         await db.from("email_sends").update({ status: "sent" }).eq("broadcast_id", id).in("contact_id", live.map((r) => r.contact_id));
         sent += live.length;
