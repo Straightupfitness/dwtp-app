@@ -175,7 +175,7 @@ export default async function CoachClient({ params, searchParams }: { params: Pr
           <h1 className="min-w-0 font-[family-name:var(--font-display)] text-3xl uppercase">{p.full_name || p.email} <BadgeRow badges={earned} size={22} /></h1>
           {nextC && <Link href={`/coach/clients/${nextC.id}`} className={arrow} aria-label={`Next client: ${nextC.name}`} title={nextC.name}>›</Link>}
         </div>
-        <p className="text-xs text-dim">{p.email}</p>
+        <p className="text-xs text-dim">{p.email} · <Link href={`/coach/contacts/p/${p.id}`} className="text-accent underline">Contact card</Link></p>
         {p.phone ? <p className="text-xs text-dim">{p.phone as string}</p> : null}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
           <span className="text-dim">Last in the app: <b className="text-text">{lastInLabel(seen)}</b></span>

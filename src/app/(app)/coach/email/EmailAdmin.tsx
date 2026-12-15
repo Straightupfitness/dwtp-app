@@ -64,6 +64,7 @@ export default function EmailAdmin({ contacts, broadcasts, stats, settings, me, 
             <h3 className="font-[family-name:var(--font-display)] text-[20px] uppercase">Contacts</h3>
             <p className="text-[14px] text-dim">{n(contacts.subscribed)} you can email · {n(contacts.unsubscribed)} unsubscribed · {n(contacts.total)} in all</p>
           </div>
+          <a href="/coach/contacts" className="min-h-10 rounded-xl bg-accent px-4 py-2 text-[14px] font-semibold text-black">See everyone</a>
           {ready.ghl && <button type="button" disabled={imp.busy} onClick={importAll} className={`${small} disabled:opacity-60`}>{imp.busy ? `Importing… ${n(imp.read)}${imp.total ? ` of ${n(imp.total)}` : ""}` : contacts.total ? "Update from GoHighLevel" : "Import from GoHighLevel"}</button>}
         </div>
         {imp.msg && <p className="text-[13px] text-[#cfcfcf]">{imp.msg}</p>}
