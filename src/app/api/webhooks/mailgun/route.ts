@@ -10,7 +10,7 @@ import { unsubscribe } from "@/lib/email";
  */
 type Ev = { signature?: { timestamp: string; token: string; signature: string };
   "event-data"?: { id?: string; event?: string; severity?: string; url?: string; timestamp?: number; reason?: string;
-    "delivery-status"?: { description?: string; message?: string }; "user-variables"?: { broadcast?: string; contact?: string } } };
+    "delivery-status"?: { description?: string; message?: string; code?: number }; "user-variables"?: { broadcast?: string; contact?: string } } };
 
 export async function POST(req: Request) {
   const key = process.env.MAILGUN_WEBHOOK_SIGNING_KEY?.trim();
@@ -42,7 +42,12 @@ export async function POST(req: Request) {
   }
   if (event === "bounced") {
     if (broadcast) await db.from("email_sends").update({ status: "failed", failed_reason: (e["delivery-status"]?.description || e["delivery-status"]?.message || e.reason || "bounced").slice(0, 200) }).eq("broadcast_id", broadcast).eq("contact_id", contact);
-    await unsubscribe(contact, "bounce");
+    // December 15: only a real bad address (a 5xx answer) takes her off the list. A full inbox or a problem on our
+    // side (like "Sender address rejected") is not her fault: she stays subscribed.
+    const ds = e["delivery-status"] ?? {};
+    const msg = `${ds.message ?? ""} ${ds.description ?? ""} ${e.reason ?? ""}`;
+    const code = Number(ds.code) || Number((msg.match(/\b([45])\.\d\.\d+\b/) ?? [])[1]) * 100 || 0;
+    if (code >= 500 && !/sender address rejected|sender domain|domain not found/i.test(msg)) await unsubscribe(contact, "bounce");
   }
   if (event === "complained") await unsubscribe(contact, "complaint");
   if (event === "unsubscribed") await unsubscribe(contact, "link");

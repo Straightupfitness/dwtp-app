@@ -106,6 +106,13 @@ export async function sendTest(b: { subject: string; preheader: string | null; b
   await mgSend([{ email: to, first: "Michael", unsub: `${appUrl()}/u/test`, unsubp: `${appUrl()}/api/unsub/test`, cid: "" }], `[Test] ${b.subject}`, emailHtml(b.body, b.preheader, s), emailText(b.body, s), s, null);
 }
 
+/** His copy of a broadcast that just went out, to the From address, with "[Your copy]" in the subject. */
+async function sendCopy(b: { subject: string; preheader: string | null; body: string }, s: EmailSettings) {
+  const to = (s.from || "").trim();
+  if (!to) return;
+  await mgSend([{ email: to, first: "Michael", unsub: `${appUrl()}/u/test`, unsubp: `${appUrl()}/api/unsub/test`, cid: "" }], `[Your copy] ${b.subject}`, emailHtml(b.body, b.preheader, s), emailText(b.body, s), s, null);
+}
+
 /**
  * Sends a broadcast (now, or when its time comes): queues everyone it goes to, then sends 1,000 at a time.
  * Safe to run twice: it only sends to people not sent to yet.
@@ -138,6 +145,8 @@ export async function sendBroadcast(id: string) {
       }
     }
     await db.from("email_broadcasts").update({ status: "sent", sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", id);
+    // December 15 (Michael): a copy of every email to him, so he sees exactly what she got.
+    if (sent) await sendCopy(b, s).catch((e) => console.error("copy to Michael failed", (e as Error).message));
     return { sent };
   } catch (e) {
     await db.from("email_broadcasts").update({ status: "failed", error: (e as Error).message.slice(0, 500) }).eq("id", id);

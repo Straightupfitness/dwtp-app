@@ -110,6 +110,7 @@ export default function EmailAdmin({ contacts, broadcasts, stats, settings, me, 
                 </div>
               )}
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+                {s && <Link href={`/coach/email/${b.id}`} className="text-accent underline">See who opened</Link>}
                 {["draft", "scheduled", "failed"].includes(b.status) && <button type="button" className="text-accent underline" onClick={() => setEdit(b)}>{b.status === "failed" ? "Open (finish sending)" : "Edit"}</button>}
                 <button type="button" disabled={busy} className="text-dim underline" onClick={() => start(async () => { await duplicateBroadcast(b.id); router.refresh(); })}>Duplicate</button>
                 {["draft", "scheduled"].includes(b.status) && <button type="button" disabled={busy} className="text-dim underline" onClick={() => { if (confirm(`Delete "${b.subject || "this email"}"?`)) start(async () => { await deleteBroadcast(b.id); router.refresh(); }); }}>Delete</button>}
