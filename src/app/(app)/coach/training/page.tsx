@@ -6,6 +6,7 @@ import WorkoutsBody from "../workouts/WorkoutsBody";
 import ProgramBody from "../program/ProgramBody";
 import OffersSection from "../checkout/OffersSection";
 import EmailSection from "../email/EmailSection";
+import RttSection from "../rtt/RttSection";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,6 +27,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <BigSection eyebrow="Contacts and broadcasts" title="Email" open={!!email}><EmailSection /></BigSection>
       <BigSection eyebrow="Your library" title="Workouts" open={false}><WorkoutsBody inTraining /></BigSection>
       <BigSection eyebrow="The Driven Woman Transformation Program" title="Program" open={false}><ProgramBody inTraining /></BigSection>
+      <BigSection eyebrow="Your weekly live call" title="Real Talk Tuesday" open={false}><RttSection /></BigSection>
       <SmoothDrawers />
     </section>
   );

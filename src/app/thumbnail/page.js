@@ -2,7 +2,7 @@
 import { useState } from 'react';
 
 export default function ThumbnailPage() {
-  const [f, setF] = useState({ key: '', title: '', date: '', scene: '', strike: false });
+  const [f, setF] = useState({ title: '', date: '', scene: '', strike: false });
   const [img, setImg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -12,7 +12,7 @@ export default function ThumbnailPage() {
     e.preventDefault(); setBusy(true); setErr(''); setImg(null);
     const r = await fetch('/api/thumbnail', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-thumbnail-key': f.key },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: f.title, date: f.date, scene: f.scene, strike: f.strike }),
     });
     if (!r.ok) setErr(await r.text()); else setImg(URL.createObjectURL(await r.blob()));
@@ -23,7 +23,6 @@ export default function ThumbnailPage() {
     <main style={{ maxWidth: 760, margin: '30px auto', padding: 16, fontFamily: 'system-ui' }}>
       <h1>Real Talk Tuesday thumbnail</h1>
       <form onSubmit={go}>
-        <label>Password<input style={box} type="password" value={f.key} onChange={set('key')} /></label>
         <label>Title (use a new line for line 2, *12* for an orange number)
           <textarea style={box} rows={2} value={f.title} onChange={set('title')} placeholder={'NOT YOUR\nDISCIPLINE'} /></label>
         <label>Date<input style={box} value={f.date} onChange={set('date')} placeholder="12/8/26" /></label>
