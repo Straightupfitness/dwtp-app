@@ -24,14 +24,15 @@ export async function GET(req: Request) {
   while (url && pages < 60 && Date.now() - t0 < 50_000) {
     const r = await fetch(url, { headers: auth });
     if (!r.ok) return NextResponse.json({ error: `Mailgun said ${r.status}: ${(await r.text()).slice(0, 200)}`, copies, events, pages }, { status: 502 });
-    const j = (await r.json()) as { items: { "user-variables"?: { broadcast?: string; contact?: string } }[]; paging?: { next?: string } };
+    const j = (await r.json()) as { items: { recipient?: string; "user-variables"?: { broadcast?: string } }[]; paging?: { next?: string } };
     pages++;
     if (!j.items.length) break;
     for (const it of j.items) {
       const v = it["user-variables"];
-      if (v?.broadcast !== b || !v.contact) continue;
+      const who = it.recipient?.toLowerCase(); // a batch send carries each person's id in recipient variables, so go by address
+      if (v?.broadcast !== b || !who) continue;
       events++;
-      copies[v.contact] = (copies[v.contact] ?? 0) + 1;
+      copies[who] = (copies[who] ?? 0) + 1;
     }
     url = j.paging?.next ?? null;
   }
