@@ -7,6 +7,7 @@ import ProgramBody from "../program/ProgramBody";
 import OffersSection from "../checkout/OffersSection";
 import EmailSection from "../email/EmailSection";
 import RttSection from "../rtt/RttSection";
+import ProductsSection from "../products/ProductsSection";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,6 +26,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     <section className="mx-auto max-w-5xl space-y-6 pb-28">
       <BigSection eyebrow="Checkout pages and sales" title="Offers" open={!!offers || !!paid}><OffersSection paid={paid ?? null} /></BigSection>
       <BigSection eyebrow="Contacts and broadcasts" title="Email" open={!!email}><EmailSection /></BigSection>
+      <BigSection eyebrow="Front end, order bumps and bonus" title="Low-ticket products" open={false}><ProductsSection /></BigSection>
       <BigSection eyebrow="Your library" title="Workouts" open={false}><WorkoutsBody inTraining /></BigSection>
       <BigSection eyebrow="The Driven Woman Transformation Program" title="Program" open={false}><ProgramBody inTraining /></BigSection>
       <BigSection eyebrow="Your weekly live call" title="Real Talk Tuesday" open={false}><RttSection /></BigSection>

@@ -32,7 +32,8 @@ export default function VideoUploader({ sets, extra }: { sets: SetRow[]; extra: 
   const update = (i: number, s: Partial<Item>) => setItems((cur) => cur.map((x, j) => (j === i ? { ...x, ...s } : x)));
 
   async function upload(files: File[]) {
-    const vids = files.filter((f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+    // December 16: audio too (the guided No-Nap Naps).
+    const vids = files.filter((f) => /^(video|audio)\//.test(f.type) || /\.(mp4|mov|m4v|m4a|mp3|aac)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
     if (!vids.length) return;
     const list: Item[] = vids.map((f) => ({ name: f.name, code: codeFromFileName(f.name), status: "waiting" }));
     // The same code twice: keep the last one (e.g. "CHK-02.mp4" and "CHK-02 v2.mp4").
@@ -49,9 +50,10 @@ export default function VideoUploader({ sets, extra }: { sets: SetRow[]; extra: 
         const at = offset + q.i;
         update(at, { status: "uploading" });
         const m = await meta(q.f);
-        const ext = /\.mov$/i.test(q.f.name) ? "mov" : "mp4";
+        const ext = (q.f.name.match(/\.(mov|m4a|mp3|aac)$/i)?.[1] ?? "mp4").toLowerCase();
         const path = `${q.x.code}.${ext}`;
-        const { error } = await supabase.storage.from("program-videos").upload(path, q.f, { upsert: true, contentType: q.f.type || (ext === "mov" ? "video/quicktime" : "video/mp4"), cacheControl: "31536000" });
+        const type = q.f.type || ({ mov: "video/quicktime", m4a: "audio/mp4", mp3: "audio/mpeg", aac: "audio/aac" } as Record<string, string>)[ext] || "video/mp4";
+        const { error } = await supabase.storage.from("program-videos").upload(path, q.f, { upsert: true, contentType: type, cacheControl: "31536000" });
         if (error) { update(at, { status: "error", note: /exceed|too large|413/i.test(error.message) ? "Too big for Supabase. Use the smaller copy from the app folder." : error.message }); continue; }
         const r = await registerVideo({ code: q.x.code!, path, portrait: m.portrait, seconds: m.seconds, bytes: q.f.size });
         update(at, r?.error ? { status: "error", note: r.error } : { status: "done", note: `${m.seconds ? `${Math.round(m.seconds)}s` : ""}${m.portrait === false ? " · landscape" : m.portrait ? " · portrait" : ""}` });
@@ -69,7 +71,7 @@ export default function VideoUploader({ sets, extra }: { sets: SetRow[]; extra: 
         className={`grid place-items-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center ${over ? "border-accent bg-[#1f1708]" : "border-[#333] bg-card"}`}>
         <p className="text-[15px]"><b>Drag your videos here</b> <span className="text-dim">(select them all in the folder and drag them in)</span></p>
         <button type="button" onClick={() => input.current?.click()} disabled={busy} className="min-h-11 rounded-xl bg-accent px-5 text-sm font-semibold text-black disabled:opacity-50">Or choose files</button>
-        <input ref={input} type="file" accept="video/*,.mp4,.mov" multiple hidden onChange={(e) => { upload([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        <input ref={input} type="file" accept="video/*,audio/*,.mp4,.mov,.m4a,.mp3" multiple hidden onChange={(e) => { upload([...(e.target.files ?? [])]); e.target.value = ""; }} />
         <p className="text-[12px] text-dim">Use the smaller copies from the <b>app</b> folder. They load fast on phones.</p>
       </div>
 
