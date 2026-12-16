@@ -40,6 +40,10 @@ export default async function ProductsSection() {
         Each product&apos;s pieces in order. Name each file by its code (like BM-01.mp4, or NN-07.m4a for an audio) and drop them in{" "}
         <Link href="/coach/videos" className="font-semibold text-accent">Videos</Link>. They turn green here. Only you can see these for now.
       </p>
+      <Link href="/coach/videos/record?set=lto" className="flex min-h-12 items-center justify-between rounded-2xl border border-border px-4 py-3 hover:border-accent">
+        <span><span className="block text-[16px] font-semibold">🎬 Record with the teleprompter</span><span className="block text-[13px] text-dim">Every script, ready on your laptop or Elgato Prompter</span></span>
+        <span className="text-accent" aria-hidden>›</span>
+      </Link>
       {(products as Product[] | null ?? []).map((p) => {
         const mine = list.filter((i) => i.product_id === p.id);
         const done = mine.filter(ready).length;
