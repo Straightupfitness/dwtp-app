@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { audienceCount, deleteBroadcast, duplicateBroadcast, saveBroadcast, saveEmailSettings, scheduleBroadcast, type Draft } from "./actions";
 
@@ -150,6 +150,27 @@ function SettingsForm({ value, onDone }: { value: Settings; onDone: () => void }
 /** Write an email, pick who it goes to, test it, then schedule or send. */
 function Editor({ value, tags, me, ready, onClose }: { value: Broadcast | null; tags: [string, number][]; me: string; ready: boolean; onClose: () => void }) {
   const [d, setD] = useState<Draft>({ id: value?.id, subject: value?.subject ?? "", preheader: value?.preheader ?? "", body: value?.body ?? "Hi {first},\n\n", include_tags: value?.include_tags ?? [], exclude_tags: value?.exclude_tags ?? [] });
+  // December 16 (Michael): Bold and Italic buttons. Highlight words and tap; tap again to undo. Uses ** and * under the hood.
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const style = (kind: "b" | "i") => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const text = el.value;
+    let a = el.selectionStart, z = el.selectionEnd;
+    while (z > a && /\s/.test(text[z - 1])) z--; // a double-tap often grabs the space after the word
+    while (a < z && /\s/.test(text[a])) a++;
+    let before = 0, after = 0;
+    while (before < 3 && text[a - 1 - before] === "*") before++;
+    while (after < 3 && text[z + after] === "*") after++;
+    const n = Math.min(before, after);
+    const bold = n >= 2, italic = n === 1 || n === 3;
+    const nb = kind === "b" ? !bold : bold, ni = kind === "i" ? !italic : italic;
+    const marks = "*".repeat((nb ? 2 : 0) + (ni ? 1 : 0));
+    const next = text.slice(0, a - n) + marks + text.slice(a, z) + marks + text.slice(z + n);
+    setD({ ...d, body: next });
+    const start = a - n + marks.length, end = start + (z - a);
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(start, end); });
+  };
   const [count, setCount] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok?: string; err?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -188,9 +209,15 @@ function Editor({ value, tags, me, ready, onClose }: { value: Broadcast | null; 
       </div>
       <label className="block text-[13px] text-dim">Subject<input className={input} value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} placeholder="Why you wake up at 3am" /></label>
       <label className="block text-[13px] text-dim">Preview text (the grey line after the subject in her inbox)<input className={input} value={d.preheader} onChange={(e) => setD({ ...d, preheader: e.target.value })} placeholder="It's not your discipline…" /></label>
-      <label className="block text-[13px] text-dim">Email
-        <textarea value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} rows={14} className={`${input} py-2 leading-relaxed`} />
-      </label>
+      <div className="block text-[13px] text-dim">
+        <div className="mb-1 flex items-center gap-2">
+          <span className="flex-1">Email</span>
+          <span className="text-[12px]">Highlight words, then tap</span>
+          <button type="button" aria-label="Bold" title="Bold" onMouseDown={(e) => e.preventDefault()} onClick={() => style("b")} className="min-h-9 min-w-9 rounded-lg border border-border px-2 text-[15px] font-bold text-white">B</button>
+          <button type="button" aria-label="Italic" title="Italic" onMouseDown={(e) => e.preventDefault()} onClick={() => style("i")} className="min-h-9 min-w-9 rounded-lg border border-border px-2 font-serif text-[15px] italic text-white">I</button>
+        </div>
+        <textarea ref={bodyRef} aria-label="Email" value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} rows={14} className={`${input} py-2 leading-relaxed`} />
+      </div>
       <p className="text-[12px] leading-relaxed text-dim">{"{first}"} = her first name · blank line = new paragraph · **bold** · *italic* · [words](https://link) · a line starting &quot;- &quot; = bullet · a line [button: Book your call](https://link) = a gold button. The unsubscribe link and your address are added at the bottom.</p>
 
       <div className="space-y-2 rounded-xl border border-border p-2.5">
