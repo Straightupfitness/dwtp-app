@@ -25,6 +25,9 @@ export async function POST(req: Request) {
   const e = j["event-data"] ?? {};
   const broadcast = e["user-variables"]?.broadcast, contact = e["user-variables"]?.contact;
   if (!contact || !/^[0-9a-f-]{36}$/.test(contact)) return NextResponse.json({ ok: true, ignored: true }); // test sends
+  // December 16, 8:30am: the database is catching up after the first big send. Until 9:30am LA, answer "try later"
+  // without touching it; Mailgun retries for about 8 hours, so nothing is lost. (Safe to delete after that.)
+  if (Date.now() < Date.parse("2026-12-16T17:30:00Z")) return NextResponse.json({ retry: true }, { status: 503 });
   const event = e.event === "failed" ? (e.severity === "permanent" ? "bounced" : "deferred") : e.event ?? "unknown";
   // December 16: "delivered" and "deferred" receipts come in by the thousand right after a big send. They don't touch
   // the database (that overwhelmed the app once); "sent" minus "didn't get it" is the delivered count.
