@@ -51,7 +51,7 @@ export function renderText(body: string) {
   return body.replace(/\r/g, "")
     .replace(/^\[button:\s*([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/gim, "$1: $2")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)")
-    .replace(/\*\*(.+?)\*\*/g, "$1").replace(/\{first\}/g, "%recipient.first%");
+    .replace(/\*\*(.+?)\*\*/g, "$1").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1$2").replace(/\{first\}/g, "%recipient.first%");
 }
 
 /** The whole email: his words, then the footer the law asks for (his address and a one-tap unsubscribe). */
