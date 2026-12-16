@@ -24,7 +24,7 @@ export const VIDEO_SETS: { title: string; prefix: string; codes: string[] }[] = 
   // December 1: the Bad Week Plan video, shown in "Having a bad week?" and on the bad-week card on Today.
   { title: "Bad Week Plan", prefix: "BW", codes: ["BW-01"] },
   // December 16: the low-ticket products (Admin → Low-ticket products shows where each one goes). NN-07 and NN-08 are audio.
-  { title: "Low-ticket: front end", prefix: "BM", codes: Array.from({ length: 10 }, (_, i) => `BM-${String(i + 1).padStart(2, "0")}`) },
+  { title: "Low-ticket: front end (BM-11 sales video, BM-12 thank-you video)", prefix: "BM", codes: Array.from({ length: 12 }, (_, i) => `BM-${String(i + 1).padStart(2, "0")}`) },
   { title: "Low-ticket: bump 1", prefix: "PB", codes: ["PB-01"] },
   { title: "Low-ticket: bump 2 (NN-07, NN-08 audio)", prefix: "NN", codes: Array.from({ length: 8 }, (_, i) => `NN-${String(i + 1).padStart(2, "0")}`) },
   { title: "Low-ticket: bump 3", prefix: "BN", codes: Array.from({ length: 8 }, (_, i) => `BN-${String(i + 1).padStart(2, "0")}`) },
