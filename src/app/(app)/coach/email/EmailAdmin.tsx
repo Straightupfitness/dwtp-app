@@ -195,9 +195,21 @@ function Editor({ value, tags, me, ready, onClose }: { value: Broadcast | null; 
   const run = async (f: () => Promise<void>) => { setBusy(true); setMsg(null); try { await f(); } catch (e) { setMsg({ err: (e as Error).message }); } finally { setBusy(false); } };
   const post = async (body: unknown) => {
     const r = await fetch("/api/coach/email-send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const j = await r.json();
+    const j = await r.json().catch(() => ({ error: r.status === 504 ? "That took too long. It will keep sending in the background; check Emails in a few minutes before sending again." : `Something went wrong (${r.status}). Check Emails before sending again.` }));
     if (!r.ok) throw new Error(j.error ?? "Sending failed");
-    return j as { sent?: number };
+    return j as { sent?: number; more?: boolean; note?: string };
+  };
+  // December 16: big lists go out in parts. Keep going until it's done (it also continues on its own if the page closes).
+  const sendAll = async (id: string) => {
+    let total = 0;
+    for (let i = 0; i < 60; i++) {
+      const r = await post({ id });
+      total += r.sent ?? 0;
+      if (!r.more) return total;
+      setMsg({ ok: `Sending… ${n(total)} so far. You can leave this page; it keeps going.` });
+      if (r.note === "busy") await new Promise((res) => setTimeout(res, 5000));
+    }
+    return total;
   };
   const ok = d.subject.trim() && d.body.trim().length > 10;
 
@@ -261,7 +273,7 @@ function Editor({ value, tags, me, ready, onClose }: { value: Broadcast | null; 
         </div>
         <button type="button" disabled={busy || !ok || !ready || !count} onClick={() => {
           if (!confirm(`Send "${d.subject}" to ${n(count ?? 0)} people now?`)) return;
-          run(async () => { const id = await save(); if (!id) return; const r = await post({ id }); setMsg({ ok: `Sent to ${n(r.sent ?? 0)} people.` }); onClose(); });
+          run(async () => { const id = await save(); if (!id) return; const sent = await sendAll(id); setMsg({ ok: `Sent to ${n(sent)} people.` }); onClose(); });
         }} className="min-h-11 rounded-xl bg-accent font-semibold text-black disabled:opacity-50">{busy ? "Working…" : `Send now${count ? ` to ${n(count)}` : ""}`}</button>
       </div>
       {!ready && <p className="text-[12px] text-dim">Testing and sending turn on once MAILGUN_API_KEY is in Vercel.</p>}

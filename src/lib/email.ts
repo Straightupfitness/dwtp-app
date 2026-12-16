@@ -114,51 +114,77 @@ async function sendCopy(b: { subject: string; preheader: string | null; body: st
 }
 
 /**
- * Sends a broadcast (now, or when its time comes): queues everyone it goes to, then sends 1,000 at a time.
- * Safe to run twice: it only sends to people not sent to yet.
+ * Sends a broadcast (now, or when its time comes), 500 people at a time.
+ * December 16: each batch is claimed in the database first ("sending"), then sent, then marked "sent", so nobody can
+ * get the same email twice, even if a step fails or times out. After about 45 seconds it hands the rest to the next
+ * run (the editor keeps going, and the every-5-minutes job picks it up too).
  */
-export async function sendBroadcast(id: string) {
+export async function sendBroadcast(id: string, budgetMs = 45_000): Promise<{ sent: number; more?: boolean; note?: string }> {
   const db = adminClient();
-  const { data: claimed } = await db.from("email_broadcasts").update({ status: "sending", error: null, updated_at: new Date().toISOString() })
-    .eq("id", id).in("status", ["draft", "scheduled", "sending"]).select("*").maybeSingle();
-  if (!claimed) return { sent: 0, note: "already sent" };
+  const t0 = Date.now();
+  const touch = () => ({ updated_at: new Date().toISOString() });
+  const { data: claimed } = await db.from("email_broadcasts").update({ status: "sending", error: null, ...touch() })
+    .eq("id", id).in("status", ["draft", "scheduled", "failed"]).select("*").maybeSingle();
+  if (!claimed) {
+    const { data: now } = await db.from("email_broadcasts").select("status").eq("id", id).maybeSingle();
+    return now?.status === "sending" ? { sent: 0, more: true, note: "busy" } : { sent: 0, note: "already sent" };
+  }
   const b = claimed as { id: string; subject: string; preheader: string | null; body: string };
   try {
     const { error: qErr } = await db.rpc("queue_broadcast", { b: id });
     if (qErr) throw new Error(qErr.message);
     const s = await emailSettings();
     const html = emailHtml(b.body, b.preheader, s), text = emailText(b.body, s);
+    const mark = async (ids: string[], st: string, reason?: string) => {
+      const { error } = await db.rpc("set_send_status", { b: id, ids, st, reason: reason ?? null });
+      if (error) throw new Error(`Couldn't record the send: ${error.message}`);
+    };
     let sent = 0;
-    for (let round = 0; round < 100; round++) {
-      const { data: q } = await db.from("email_sends").select("contact_id, contacts!inner(email, first_name, unsub_token, subscribed)")
-        .eq("broadcast_id", id).eq("status", "queued").limit(1000);
-      const rows = (q ?? []) as unknown as { contact_id: string; contacts: { email: string; first_name: string | null; unsub_token: string; subscribed: boolean } }[];
+    for (;;) {
+      if (Date.now() - t0 > budgetMs) {
+        // Time's up for this run: the rest goes out on the next one.
+        await db.from("email_broadcasts").update({ status: "scheduled", send_at: new Date().toISOString(), ...touch() }).eq("id", id).eq("status", "sending");
+        return { sent, more: true };
+      }
+      const { data, error } = await db.rpc("claim_send_batch", { b: id, n: 500 });
+      if (error) throw new Error(error.message);
+      const rows = (data ?? []) as { contact_id: string; email: string | null; first_name: string | null; unsub_token: string; subscribed: boolean }[];
       if (!rows.length) break;
-      const live = rows.filter((r) => r.contacts.subscribed); // someone may have unsubscribed since it was queued
-      const skipped = rows.filter((r) => !r.contacts.subscribed).map((r) => r.contact_id);
-      if (skipped.length) await db.from("email_sends").update({ status: "failed", failed_reason: "unsubscribed before sending" }).eq("broadcast_id", id).in("contact_id", skipped);
+      const live = rows.filter((r) => r.subscribed && r.email);
+      const skipped = rows.filter((r) => !(r.subscribed && r.email)).map((r) => r.contact_id);
+      if (skipped.length) await mark(skipped, "failed", "unsubscribed before sending");
       if (live.length) {
-        await mgSend(live.map((r) => ({ email: r.contacts.email, first: cap((r.contacts.first_name ?? "").trim().split(/\s+/)[0]) || "there", unsub: unsubUrl(r.contacts.unsub_token), unsubp: unsubPost(r.contacts.unsub_token), cid: r.contact_id })),
-          b.subject, html, text, s, id);
-        await db.from("email_sends").update({ status: "sent" }).eq("broadcast_id", id).in("contact_id", live.map((r) => r.contact_id));
+        try {
+          await mgSend(live.map((r) => ({ email: r.email!, first: cap((r.first_name ?? "").trim().split(/\s+/)[0]) || "there", unsub: unsubUrl(r.unsub_token), unsubp: unsubPost(r.unsub_token), cid: r.contact_id })),
+            b.subject, html, text, s, id);
+        } catch (e) {
+          await mark(live.map((r) => r.contact_id), "queued").catch(() => {}); // Mailgun refused it: nobody got it, try again later
+          throw e;
+        }
+        await mark(live.map((r) => r.contact_id), "sent");
         sent += live.length;
       }
+      await db.from("email_broadcasts").update(touch()).eq("id", id);
     }
-    await db.from("email_broadcasts").update({ status: "sent", sent_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", id);
+    await db.from("email_broadcasts").update({ status: "sent", sent_at: new Date().toISOString(), ...touch() }).eq("id", id);
     // December 15 (Michael): a copy of every email to him, so he sees exactly what she got.
-    if (sent) await sendCopy(b, s).catch((e) => console.error("copy to Michael failed", (e as Error).message));
+    await sendCopy(b, s).catch((e) => console.error("copy to Michael failed", (e as Error).message));
     return { sent };
   } catch (e) {
-    await db.from("email_broadcasts").update({ status: "failed", error: (e as Error).message.slice(0, 500) }).eq("id", id);
+    await db.from("email_broadcasts").update({ status: "failed", error: (e as Error).message.slice(0, 500), ...touch() }).eq("id", id);
     throw e;
   }
 }
 
-/** Scheduled broadcasts whose time has come (run by the every-5-minutes job). */
+/** Scheduled broadcasts whose time has come, and the rest of big ones (run by the every-5-minutes job). */
 export async function sendDueBroadcasts() {
   if (!mailgunReady()) return 0;
-  const { data } = await adminClient().from("email_broadcasts").select("id").eq("status", "scheduled").lte("send_at", new Date().toISOString()).limit(3);
-  for (const b of data ?? []) await sendBroadcast(b.id as string).catch((e) => console.error("scheduled broadcast failed", b.id, e));
+  const db = adminClient();
+  // A run that died part-way (it stops updating): hand it back. Anyone it was in the middle of stays "sending" and is not resent.
+  await db.from("email_broadcasts").update({ status: "scheduled", send_at: new Date().toISOString() })
+    .eq("status", "sending").lt("updated_at", new Date(Date.now() - 3 * 60_000).toISOString());
+  const { data } = await db.from("email_broadcasts").select("id").eq("status", "scheduled").lte("send_at", new Date().toISOString()).limit(1);
+  for (const b of data ?? []) await sendBroadcast(b.id as string, 40_000).catch((e) => console.error("scheduled broadcast failed", b.id, e));
   return (data ?? []).length;
 }
 
