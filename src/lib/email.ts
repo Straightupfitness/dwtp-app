@@ -165,6 +165,7 @@ export async function sendBroadcast(id: string, budgetMs = 45_000): Promise<{ se
         sent += live.length;
       }
       await db.from("email_broadcasts").update(touch()).eq("id", id);
+      if (rows.length === 500) await new Promise((r) => setTimeout(r, 6000)); // spread it out so the app stays quick
     }
     await db.from("email_broadcasts").update({ status: "sent", sent_at: new Date().toISOString(), ...touch() }).eq("id", id);
     // December 15 (Michael): a copy of every email to him, so he sees exactly what she got.

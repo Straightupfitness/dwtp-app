@@ -25,27 +25,24 @@ export async function POST(req: Request) {
   const e = j["event-data"] ?? {};
   const broadcast = e["user-variables"]?.broadcast, contact = e["user-variables"]?.contact;
   if (!contact || !/^[0-9a-f-]{36}$/.test(contact)) return NextResponse.json({ ok: true, ignored: true }); // test sends
-  const db = adminClient();
-  const at = e.timestamp ? new Date(e.timestamp * 1000).toISOString() : new Date().toISOString();
   const event = e.event === "failed" ? (e.severity === "permanent" ? "bounced" : "deferred") : e.event ?? "unknown";
-  const { error: dup } = await db.from("email_events").insert({ broadcast_id: broadcast ?? null, contact_id: contact, event, url: e.url ?? null, at, mg_id: e.id ?? null });
-  if (dup && /duplicate|unique/i.test(dup.message)) return NextResponse.json({ ok: true, duplicate: true });
+  // December 16: "delivered" and "deferred" receipts come in by the thousand right after a big send. They don't touch
+  // the database (that overwhelmed the app once); "sent" minus "didn't get it" is the delivered count.
+  if (event === "delivered" || event === "deferred" || event === "accepted") return NextResponse.json({ ok: true, skipped: event });
+  const at = e.timestamp ? new Date(e.timestamp * 1000).toISOString() : new Date().toISOString();
+  const ds = e["delivery-status"] ?? {};
+  const msg = `${ds.message ?? ""} ${ds.description ?? ""} ${e.reason ?? ""}`;
+  const db = adminClient();
+  const { data: fresh, error } = await db.rpc("record_email_event", {
+    p_broadcast: broadcast && /^[0-9a-f-]{36}$/.test(broadcast) ? broadcast : null, p_contact: contact, p_event: event, p_url: e.url ?? null, p_at: at,
+    p_mg: e.id ?? null, p_reason: (ds.description || ds.message || e.reason || "bounced").slice(0, 200),
+  });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 }); // Mailgun tries again later
+  if (!fresh) return NextResponse.json({ ok: true, duplicate: true });
 
-  if (event === "delivered" && broadcast) await db.from("email_sends").update({ status: "delivered" }).eq("broadcast_id", broadcast).eq("contact_id", contact).neq("status", "failed");
-  if (event === "opened") {
-    if (broadcast) await db.from("email_sends").update({ opened_at: at }).eq("broadcast_id", broadcast).eq("contact_id", contact).is("opened_at", null);
-    await db.from("contacts").update({ last_open_at: at }).eq("id", contact);
-  }
-  if (event === "clicked") {
-    if (broadcast) await db.from("email_sends").update({ clicked_at: at }).eq("broadcast_id", broadcast).eq("contact_id", contact).is("clicked_at", null);
-    await db.from("contacts").update({ last_click_at: at }).eq("id", contact);
-  }
   if (event === "bounced") {
-    if (broadcast) await db.from("email_sends").update({ status: "failed", failed_reason: (e["delivery-status"]?.description || e["delivery-status"]?.message || e.reason || "bounced").slice(0, 200) }).eq("broadcast_id", broadcast).eq("contact_id", contact);
     // December 15: only a real bad address (a 5xx answer) takes her off the list. A full inbox or a problem on our
     // side (like "Sender address rejected") is not her fault: she stays subscribed.
-    const ds = e["delivery-status"] ?? {};
-    const msg = `${ds.message ?? ""} ${ds.description ?? ""} ${e.reason ?? ""}`;
     const code = Number(ds.code) || Number((msg.match(/\b([45])\.\d\.\d+\b/) ?? [])[1]) * 100 || 0;
     if (code >= 500 && !/sender address rejected|sender domain|domain not found/i.test(msg)) await unsubscribe(contact, "bounce");
   }
