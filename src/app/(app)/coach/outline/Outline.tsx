@@ -61,6 +61,28 @@ function placeCaret(el: HTMLElement, where: "start" | "end" | number) {
   sel.removeAllRanges(); sel.addRange(r);
 }
 
+/** December 20: where the caret is across the screen, so ↑ / ↓ land in the same column on the next bullet. */
+function caretX(el: HTMLElement) {
+  const r = caretRange(el); const rect = r?.getClientRects()[0];
+  return rect ? rect.left : null;
+}
+/** Put the caret in a bullet at screen column x, on its first or last line (Workflowy-style ↑ / ↓). */
+function placeAtX(el: HTMLElement, x: number | null, line: "first" | "last") {
+  el.scrollIntoView({ block: "nearest" });
+  el.focus();
+  const sel = window.getSelection(); if (!sel) return;
+  if (x === null) { placeCaret(el, line === "first" ? "start" : "end"); return; }
+  const b = el.getBoundingClientRect();
+  const y = line === "first" ? b.top + 11 : b.bottom - 11;
+  const cx = Math.min(Math.max(x, b.left + 1), b.right - 2);
+  const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+  let r: Range | null = null;
+  if (d.caretPositionFromPoint) { const p = d.caretPositionFromPoint(cx, y); if (p) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); r.collapse(true); } }
+  else if (d.caretRangeFromPoint) r = d.caretRangeFromPoint(cx, y);
+  if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); }
+  else placeCaret(el, line === "first" ? "start" : "end");
+}
+
 // ── showing a bullet: tags and bare links become clickable (only while she isn't typing in it) ──
 const TAG = /(^|[\s(])([#@][\w-]+)/g;
 const URL_RE = /\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)"']/g;
@@ -190,6 +212,30 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
   const rowsRef = useRef(rows);
   useEffect(() => { rowsRef.current = rows; }, [rows]);
 
+  // ── December 20: selecting whole bullets (drag across them, Shift+click, or Shift+↑ / ↓) ──
+  const [sel, setSel] = useState<{ anchor: string; focus: string } | null>(null);
+  const selRef = useRef(sel);
+  useEffect(() => { selRef.current = sel; }, [sel]);
+  const selIds = useMemo(() => {
+    if (!sel) return new Set<string>();
+    const a = rows.findIndex((r) => r.item.id === sel.anchor), b = rows.findIndex((r) => r.item.id === sel.focus);
+    if (a < 0 || b < 0) return new Set<string>();
+    return new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((r) => r.item.id));
+  }, [sel, rows]);
+  // The top ones only (a bullet's children move and delete with it), in on-screen order.
+  const selRoots = useMemo(() => rows.filter((r) => {
+    if (!selIds.has(r.item.id)) return false;
+    for (let p = r.item.parent_id ? items.get(r.item.parent_id) : undefined; p; p = p.parent_id ? items.get(p.parent_id) : undefined) if (selIds.has(p.id)) return false;
+    return true;
+  }).map((r) => r.item.id), [rows, selIds, items]);
+  const selIdsRef = useRef(selIds); const selRootsRef = useRef(selRoots);
+  useEffect(() => { selIdsRef.current = selIds; selRootsRef.current = selRoots; }, [selIds, selRoots]);
+  const box = useRef<{ id: string; active: boolean } | null>(null);
+  const gdrag = useRef<{ x: number; y: number; live: boolean } | null>(null);
+  const [gGhost, setGGhost] = useState<{ x: number; y: number } | null>(null);
+  const [gOver, setGOver] = useState<string | null>(null);
+  const justMoved = useRef(false);
+
   // ── focus after a change ──
   const pending = useRef<{ id: string; at: "start" | "end" | number; note?: boolean } | null>(null);
   const [noteOpen, setNoteOpen] = useState<string | null>(null);
@@ -266,8 +312,47 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
       return false;
     },
     collapse(i: Item, shut: boolean) { if ((kidsRef.current.get(i.id) ?? []).length && i.collapsed !== shut) commit([{ ...i, collapsed: shut }]); },
-    up(i: Item) { const k = rowsRef.current.findIndex((r) => r.item.id === i.id); const pv = rowsRef.current[k - 1]; if (pv) focus(pv.item.id, "end"); else if (zoom) focus(zoom, "end"); },
-    down(i: Item) { const k = rowsRef.current.findIndex((r) => r.item.id === i.id); const nx = rowsRef.current[k + 1]; if (nx) focus(nx.item.id, "start"); },
+    // December 20: ↑ / ↓ move the caret straight away (to the same column), indented or not.
+    up(i: Item, x: number | null) {
+      const k = rowsRef.current.findIndex((r) => r.item.id === i.id); const id = k > 0 ? rowsRef.current[k - 1].item.id : k === 0 && zoom ? zoom : null;
+      const el = id ? document.querySelector<HTMLElement>(`[data-ot="${id}"]`) : null;
+      if (el) placeAtX(el, x, "last");
+    },
+    down(i: Item, x: number | null) {
+      const k = i.id === zoom ? -1 : rowsRef.current.findIndex((r) => r.item.id === i.id); const nx = rowsRef.current[k + 1];
+      const el = nx ? document.querySelector<HTMLElement>(`[data-ot="${nx.item.id}"]`) : null;
+      if (el) placeAtX(el, x, "first");
+    },
+    // December 20: Shift+↑ / ↓ at the top or bottom of a bullet starts selecting whole bullets.
+    extendFrom(i: Item, dir: -1 | 1) {
+      const k = rowsRef.current.findIndex((r) => r.item.id === i.id); const o = rowsRef.current[k + dir]; if (!o) return;
+      (document.activeElement as HTMLElement | null)?.blur(); window.getSelection()?.removeAllRanges();
+      setSel({ anchor: i.id, focus: o.item.id });
+    },
+    extend(dir: -1 | 1) {
+      const s = selRef.current; if (!s) return;
+      const k = rowsRef.current.findIndex((r) => r.item.id === s.focus); const o = rowsRef.current[k + dir]; if (o) setSel({ ...s, focus: o.item.id });
+    },
+    deleteSel() {
+      const ids = selRootsRef.current; if (!ids.length) return;
+      const k = rowsRef.current.findIndex((r) => r.item.id === ids[0]); const pv = rowsRef.current[k - 1];
+      commit([], ids); setSel(null); if (pv) focus(pv.item.id, "end");
+    },
+    // Move the selected bullets (and everything under them) in front of another bullet, or to the end.
+    moveSel(before: string | null) {
+      const ids = selRootsRef.current; if (!ids.length) return;
+      const m = latest.current; const moving = new Set(ids);
+      const b = before ? m.get(before) : null;
+      if (before && !b) return;
+      if (b) for (let p: Item | undefined = b; p; p = p.parent_id ? m.get(p.parent_id) : undefined) if (moving.has(p.id)) return; // not into themselves
+      const parent = b ? (b.parent_id && m.has(b.parent_id) ? b.parent_id : null) : zoom;
+      const list = (kidsRef.current.get(parent) ?? []).filter((x) => !moving.has(x.id));
+      let lo: number, hi: number;
+      if (b) { const k = list.findIndex((x) => x.id === b.id); lo = k > 0 ? list[k - 1].position : b.position - 1; hi = b.position; }
+      else { lo = list.at(-1)?.position ?? 0; hi = lo + ids.length + 1; }
+      const step = (hi - lo) / (ids.length + 1);
+      commit(ids.map((id, n) => ({ ...m.get(id)!, parent_id: parent, position: lo + step * (n + 1) })));
+    },
     paste(i: Item, text: string) {
       const lines = parseIndented(text); if (!lines.length) return;
       const esc = (x: string) => cleanHtml(x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
@@ -303,6 +388,77 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [undo, redo]);
+
+  // December 20: drag across bullets to select them; drag a selection to move it; keys for a selection.
+  useEffect(() => {
+    const rowAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-planner] [data-before]") ?? null;
+    const inList = (x: number, y: number) => !!(document.elementFromPoint(x, y) as HTMLElement | null)?.closest("[data-planner] [data-drop='list']");
+    const move = (e: PointerEvent) => {
+      const g = gdrag.current;
+      if (g) {
+        if (!g.live && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 6) return;
+        if (!g.live) { g.live = true; document.body.style.userSelect = "none"; }
+        e.preventDefault(); window.getSelection()?.removeAllRanges();
+        setGGhost({ x: e.clientX, y: e.clientY });
+        const r = rowAt(e.clientX, e.clientY);
+        setGOver(r?.dataset.before ?? (inList(e.clientX, e.clientY) ? "__end" : null));
+        return;
+      }
+      const b = box.current; if (!b) return;
+      const r = rowAt(e.clientX, e.clientY); const id = r?.dataset.before;
+      if (!id || (!b.active && id === b.id)) return;
+      if (!b.active) { b.active = true; document.body.style.userSelect = "none"; (document.activeElement as HTMLElement | null)?.blur(); }
+      e.preventDefault(); window.getSelection()?.removeAllRanges();
+      setSel({ anchor: b.id, focus: id });
+    };
+    const up = (e: PointerEvent) => {
+      const g = gdrag.current; gdrag.current = null;
+      if (g?.live) {
+        document.body.style.userSelect = ""; window.getSelection()?.removeAllRanges();
+        justMoved.current = true; setTimeout(() => { justMoved.current = false; }, 60);
+        const r = rowAt(e.clientX, e.clientY); const before = r?.dataset.before ?? null;
+        setGGhost(null); setGOver(null);
+        if (before && selIdsRef.current.has(before)) return;
+        if (before || inList(e.clientX, e.clientY)) opsRef.current.moveSel(before);
+        return;
+      }
+      if (g) return;
+      const b = box.current; box.current = null;
+      if (b?.active) { document.body.style.userSelect = ""; window.getSelection()?.removeAllRanges(); justMoved.current = true; setTimeout(() => { justMoved.current = false; }, 60); }
+    };
+    const down = (e: PointerEvent) => { if (selRef.current && !(e.target as HTMLElement | null)?.closest("[data-planner] [data-before]")) setSel(null); };
+    const key = (e: KeyboardEvent) => {
+      if (!selRef.current) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.matches("input, textarea, [contenteditable=true]")) return;
+      if (e.key === "Escape") { e.preventDefault(); setSel(null); return; }
+      if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); opsRef.current.deleteSel(); return; }
+      if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey) { e.preventDefault(); opsRef.current.extend(e.key === "ArrowUp" ? -1 : 1); return; }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault(); const ids = selRootsRef.current; const id = e.key === "ArrowUp" ? ids[0] : rowsRef.current.filter((r) => selIdsRef.current.has(r.item.id)).at(-1)?.item.id;
+        setSel(null); const el = id ? document.querySelector<HTMLElement>(`[data-ot="${id}"]`) : null; if (el) placeCaret(el, e.key === "ArrowUp" ? "start" : "end");
+      }
+    };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointerdown", down); window.removeEventListener("keydown", key);
+    };
+  }, []);
+  const onListPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const t = e.target as HTMLElement; const row = t.closest<HTMLElement>("[data-before]"); const id = row?.dataset.before;
+    if (!id || t.closest("button[aria-label='Expand'], button[aria-label='Collapse'], textarea")) return;
+    if (selIds.has(id)) { e.preventDefault(); e.stopPropagation(); gdrag.current = { x: e.clientX, y: e.clientY, live: false }; return; } // drag the whole selection
+    const active = (document.activeElement as HTMLElement | null)?.dataset.ot;
+    if (e.shiftKey && (active || sel)) { e.preventDefault(); e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); setSel({ anchor: sel?.anchor ?? active!, focus: id }); return; }
+    if (sel) setSel(null);
+    if (!t.closest("[data-grip]")) box.current = { id, active: false };
+  };
 
   // ── drag a bullet (by its dot) above another one ──
   const dnd = useDnd((id, _target, before) => {
@@ -368,11 +524,13 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
         </div>
       )}
 
-      <div className="mt-2" data-drop="list">
+      <div className="mt-2" data-drop="list" onPointerDownCapture={onListPointerDown} onClickCapture={(e) => { if (justMoved.current) { e.stopPropagation(); e.preventDefault(); } }}>
         {rows.map((r) => (
           <Line key={r.item.id} item={r.item} depth={r.depth} hasKids={r.hasKids} ops={opsRef} dnd={dnd} setZoom={setZoom} setQ={setQ}
-            noteOpen={noteOpen === r.item.id} setNoteOpen={setNoteOpen} onFocus={setFocusId} over={dnd.overBefore === r.item.id && dnd.dragging !== r.item.id} />
+            noteOpen={noteOpen === r.item.id} setNoteOpen={setNoteOpen} onFocus={setFocusId} selected={selIds.has(r.item.id)}
+            over={(dnd.overBefore === r.item.id && dnd.dragging !== r.item.id) || (gOver === r.item.id && !selIds.has(r.item.id))} />
         ))}
+        {gOver === "__end" && <div className="h-0.5 bg-[#111]" />}
         {items.size === 0 && (
           <label className="mt-4 flex cursor-pointer flex-col items-start gap-1 rounded-xl border border-dashed border-[#bbb] p-4 text-[14px] text-[#333]">
             <b>Bring in your Workflowy</b>
@@ -391,10 +549,20 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
         )}
       </div>
       {dnd.ghost}
+      {gGhost && (
+        <div className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#111] px-3 py-1.5 text-[13px] font-semibold text-white shadow-xl" style={{ left: gGhost.x, top: gGhost.y }}>
+          {selRoots.length === 1 ? "1 bullet" : `${selRoots.length} bullets`}
+        </div>
+      )}
+      {sel && selIds.size > 0 && !gGhost && (
+        <div className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full bg-[#111] px-4 py-2 text-[12px] text-white shadow-xl">
+          {selIds.size} selected · drag to move · Delete removes · Esc to cancel
+        </div>
+      )}
 
       <details className="mt-8 text-[12px] text-[#777]">
         <summary className="cursor-pointer">Keyboard shortcuts · import</summary>
-        <p className="mt-1 leading-relaxed">Click a bullet to zoom in · Alt+→ / Alt+← zoom in / out · Enter new bullet (splits the line) · Shift+Enter note · Tab / Shift+Tab indent / outdent · ⌘/Ctrl+Enter complete · ⌘/Ctrl+↑ / ↓ collapse / expand · ⌘/Ctrl+Shift+↑ / ↓ (or Alt+Shift+↑ / ↓) move · ⌘/Ctrl+Shift+Backspace delete with everything under it · ⌘/Ctrl+B / I / U bold, italic, underline · ⌘/Ctrl+Shift+H highlight · ⌘/Ctrl+K link · ⌘/Ctrl+Z undo, ⇧⌘Z redo · Click a #tag or @name to search for it · Drag a bullet by its dot · On a phone: swipe a bullet right to complete it.</p>
+        <p className="mt-1 leading-relaxed">Click a bullet to zoom in · Alt+→ / Alt+← zoom in / out · Enter new bullet (splits the line) · Shift+Enter note · Tab / Shift+Tab indent / outdent · ⌘/Ctrl+Enter complete · ⌘/Ctrl+↑ / ↓ collapse / expand · ⌘/Ctrl+Shift+↑ / ↓ (or Alt+Shift+↑ / ↓) move · ⌘/Ctrl+Shift+Backspace delete with everything under it · ⌘/Ctrl+B / I / U bold, italic, underline · ⌘/Ctrl+Shift+H highlight · ⌘/Ctrl+K link · ⌘/Ctrl+Z undo, ⇧⌘Z redo · Click a #tag or @name to search for it · Drag across bullets to select them, then drag the selection to move it (Shift+click or Shift+↑ / ↓ selects too; Delete removes them) · Drag a bullet by its dot · On a phone: swipe a bullet right to complete it.</p>
         <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#ddd] px-3 py-1.5 text-[13px] text-[#333]">
           Import a Workflowy export (OPML){zoomItem ? " here" : ""}
           <input type="file" accept=".opml,.xml,text/xml" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importOpml(f); }} />
@@ -434,9 +602,9 @@ function addLink() {
   document.execCommand("createLink", false, /^(https?:|mailto:)/i.test(url) ? url : `https://${url}`);
 }
 
-const Line = memo(function Line({ item, depth, hasKids, title = false, ops, dnd, setZoom, setQ, noteOpen, setNoteOpen, onFocus, over = false }: {
+const Line = memo(function Line({ item, depth, hasKids, title = false, ops, dnd, setZoom, setQ, noteOpen, setNoteOpen, onFocus, over = false, selected = false }: {
   item: Item; depth: number; hasKids: boolean; title?: boolean; ops: React.RefObject<unknown>; dnd: ReturnType<typeof useDnd> | null;
-  setZoom: (id: string | null) => void; setQ: (q: string) => void; noteOpen: boolean; setNoteOpen: (id: string | null) => void; onFocus: (id: string | null) => void; over?: boolean;
+  setZoom: (id: string | null) => void; setQ: (q: string) => void; noteOpen: boolean; setNoteOpen: (id: string | null) => void; onFocus: (id: string | null) => void; over?: boolean; selected?: boolean;
 }) {
   const o = new Proxy({}, { get: (_t, k: string) => (ops as unknown as { current: Record<string, (...a: unknown[]) => unknown> }).current[k] }) as Record<string, (...a: unknown[]) => unknown>;
   const el = useRef<HTMLDivElement>(null);
@@ -461,8 +629,11 @@ const Line = memo(function Line({ item, depth, hasKids, title = false, ops, dnd,
     if (k === "ArrowDown" && mod) { e.preventDefault(); o.collapse(item, false); return; }
     if (k === "ArrowRight" && e.altKey) { e.preventDefault(); setZoom(item.id); return; }
     if (k === "ArrowLeft" && e.altKey) { e.preventDefault(); const p = new URLSearchParams(location.search).get("z"); if (p) history.back(); return; }
-    if (k === "ArrowUp" && !e.shiftKey && onFirstLine(t)) { e.preventDefault(); o.up(item); return; }
-    if (k === "ArrowDown" && !e.shiftKey && onLastLine(t)) { e.preventDefault(); o.down(item); return; }
+    if (k === "ArrowUp" && !e.shiftKey && onFirstLine(t)) { e.preventDefault(); o.up(item, caretX(t)); return; }
+    if (k === "ArrowDown" && !e.shiftKey && onLastLine(t)) { e.preventDefault(); o.down(item, caretX(t)); return; }
+    if ((k === "ArrowUp" || k === "ArrowDown") && e.shiftKey && !mod && !e.altKey && !title && (k === "ArrowUp" ? onFirstLine(t) && !textBefore(t) : onLastLine(t) && !textAfter(t))) {
+      e.preventDefault(); o.extendFrom(item, k === "ArrowUp" ? -1 : 1); return;
+    }
     if (mod && !e.altKey) {
       const key = k.toLowerCase();
       if (key === "b") { e.preventDefault(); document.execCommand("bold"); return; }
@@ -476,7 +647,7 @@ const Line = memo(function Line({ item, depth, hasKids, title = false, ops, dnd,
 
   return (
     <div data-drop="list" data-before={title ? undefined : item.id}
-      className={`group relative flex items-start ${over ? "shadow-[inset_0_2px_0_#111]" : ""}`}
+      className={`group relative flex items-start ${over ? "shadow-[inset_0_2px_0_#111]" : ""} ${selected ? "cursor-grab rounded bg-[#dbeafe]" : ""}`}
       style={{ paddingLeft: title ? 0 : depth * 26 }}
       onPointerDown={(e) => { if (e.pointerType !== "mouse") swipe.current = { x: e.clientX, y: e.clientY }; }}
       onPointerUp={(e) => { const s = swipe.current; swipe.current = null; if (s && e.clientX - s.x > 80 && Math.abs(e.clientY - s.y) < 30 && !title) o.complete(item); }}
