@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import PrompterRecorder, { groupsFromText } from "@/components/PrompterRecorder";
+import { createClient } from "@/lib/supabase/client";
 import { markReplied, saveReply } from "./actions";
 
 type Summary = { win?: string; obstacle?: string; questions?: string; flags?: string[]; report?: { label: string; text: string }[] } | null;
@@ -54,6 +55,23 @@ export default function ReplyEditor({ checkinId, clientId, initialText, initialD
     return () => window.removeEventListener("dwtp-reply-video", on);
   });
   const [sent, setSent] = useState(sentAt);
+  // December 20 (Michael): upload a video file (one he downloaded, or from his phone) as her check-in reply.
+  const [up, setUp] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
+  async function uploadFile(f: File | undefined) {
+    if (!f) return;
+    if (!f.type.startsWith("video/") && !/\.(mp4|mov|webm|m4v)$/i.test(f.name)) { setMsg("That isn't a video file."); return; }
+    setUp(`Uploading ${f.name} (${Math.max(1, Math.round(f.size / 1048576))} MB)…`); setMsg("");
+    const ext = (f.name.split(".").pop() || "mp4").toLowerCase();
+    const path = `${clientId}/replies/${crypto.randomUUID()}.${ext}`;
+    await fetch("/api/auth/keepalive", { cache: "no-store" }).catch(() => {});
+    const { error } = await createClient().storage.from("checkin-videos").upload(path, f, { contentType: f.type || "video/mp4", upsert: true });
+    setUp("");
+    if (error) { setMsg(`Upload failed: ${error.message}${f.size > 50 * 1048576 ? " (it may be too big; try a shorter video)" : ""}`); return; }
+    if (preview) URL.revokeObjectURL(preview);
+    setPreview(URL.createObjectURL(f));
+    setVideo(path);
+  }
 
   async function draft() {
     setBusy("draft"); setMsg("");
@@ -108,7 +126,13 @@ export default function ReplyEditor({ checkinId, clientId, initialText, initialD
       <div className="space-y-2">
         <p className="text-sm">Your video reply</p>
         {videoUrl && !video && <video src={videoUrl} controls playsInline className="max-h-[420px] w-full rounded-lg bg-black" />}
+        {video && preview && <video src={preview} controls playsInline className="max-h-[420px] w-full rounded-lg bg-black" />}
         {video && <p className="rounded-lg border border-[#2f5d3a] p-2 text-[13px] text-[#7ddc8f]">Your new video is ready. Tap Send to her (or Save draft).</p>}
+        <label className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border px-3 text-[14px] font-semibold ${up ? "pointer-events-none opacity-60" : ""}`}>
+          {up || (videoUrl || video ? "⬆ Upload a different video" : "⬆ Upload a video")}
+          <input type="file" accept="video/*,.mov,.mp4,.webm,.m4v" className="sr-only" disabled={!!up}
+            onChange={(e) => { uploadFile(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
         <p className="text-[12px] text-dim">Tap <b className="text-text">🎥 Record myself</b> (bottom right) any time: only you, or the screen with you in a bubble. When you stop, tap <b className="text-text">Use as her check-in reply</b>.</p>
         <details className="text-[13px]">
           <summary className="cursor-pointer text-dim">Or record full screen with your talking points (teleprompter)</summary>

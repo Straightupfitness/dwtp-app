@@ -647,7 +647,6 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
       {/* Phone toolbar, above the keyboard while she's typing in a bullet */}
       {focused && (
         <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+60px)] z-30 flex justify-center gap-0.5 border-t border-[#e5e5e5] bg-white/95 p-1 backdrop-blur md:hidden">
-          {/* eslint-disable-next-line react-hooks/refs -- these only run when a button is tapped */}
           {([["⇤", "Outdent", () => ops.outdent(focused)], ["⇥", "Indent", () => ops.indent(focused)], ["↑", "Move up", () => ops.move(focused, -1)], ["↓", "Move down", () => ops.move(focused, 1)],
             ["✓", "Complete", () => ops.complete(focused)], ["✎", "Note", () => { setNoteOpen(focused.id); focus(focused.id, "end", true); }],
             ["B", "Bold", () => document.execCommand("bold")], ["🖍", "Highlight", () => highlight()], ["↶", "Undo", undo]] as [string, string, () => void][]).map(([icon, label, fn]) => (

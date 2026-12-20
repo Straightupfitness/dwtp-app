@@ -7,7 +7,7 @@ const MAX_SECONDS = 480;
 const MAX_BYTES = 50 * 1024 * 1024;
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 type Kind = "me" | "screen";
-type Mode = "idle" | "choose" | "ready" | "recording" | "review" | "uploading" | "done";
+type Mode = "idle" | "choose" | "ready" | "recording" | "review" | "held" | "uploading" | "done";
 
 /** What the page he's on can do with the video: a check-in reply, her chat, or just a download. */
 function pageContext(viewing: { id: string; first: string } | null) {
@@ -65,7 +65,7 @@ export default function RecordMyself({ viewing }: { viewing: { id: string; first
   // November 20 (Michael): a recording he hasn't used, sent or downloaded yet only lives in this tab. Warn before a
   // refresh or closing the tab would throw it away. (Moving between pages inside the app keeps it.)
   useEffect(() => {
-    if (!["recording", "review", "uploading"].includes(mode)) return;
+    if (!["recording", "review", "held", "uploading"].includes(mode)) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
@@ -130,6 +130,21 @@ export default function RecordMyself({ viewing }: { viewing: { id: string; first
         : "Recording didn't start. Allow screen, camera and microphone access, and pick this tab when the browser asks.");
     }
   }
+
+  // December 20 (Michael): he can close the video window and go anywhere in the app; the video waits in a small
+  // "Your video" button. Opening it again looks at the page he's on now, so on her check-in it offers "Use as her check-in reply".
+  function hold() { setErr(""); setMode("held"); }
+  function reopen() {
+    const c = pageContext(viewing);
+    setCtx(c); if (c.client?.id !== ctx.client?.id) setNote(c.client ? `Hi ${c.client.first}, ` : "");
+    setErr(""); setMode("review");
+  }
+  useEffect(() => {
+    if (mode !== "review") return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setMode("held"); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [mode]);
 
   function reset() { if (url) URL.revokeObjectURL(url); setBlob(null); setUrl(null); setErr(""); setMode("idle"); }
 
@@ -202,6 +217,13 @@ export default function RecordMyself({ viewing }: { viewing: { id: string; first
         </div>
       )}
 
+      {mode === "held" && url && (
+        <div className="fixed right-4 top-[76px] z-50 flex items-center gap-1 rounded-full border border-accent bg-black/90 py-1 pl-3 pr-1 text-[13px] text-white shadow-2xl">
+          <span>🎥 Your video · {mmss(secs)}</span>
+          <button type="button" onClick={reopen} className="min-h-9 rounded-full bg-accent px-3 font-semibold text-black">Open</button>
+        </div>
+      )}
+
       {/* Only me: the camera preview floats in the corner. */}
       {kind === "me" && (mode === "ready" || mode === "recording") && (
         <div className={`fixed bottom-[calc(env(safe-area-inset-bottom)+76px)] ${corner} z-50 overflow-hidden rounded-2xl border-2 bg-black shadow-2xl md:bottom-6 ${mode === "recording" ? "border-[#ef4444]" : "border-accent"} ${big ? "w-[420px]" : "w-[260px]"}`}>
@@ -239,9 +261,14 @@ export default function RecordMyself({ viewing }: { viewing: { id: string; first
       </>}
 
       {(mode === "review" || mode === "uploading") && url && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="Your video">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="Your video"
+          onClick={(e) => { if (e.target === e.currentTarget && mode === "review") hold(); }}>
           <div className="w-full max-w-2xl space-y-3 rounded-[20px] border border-border bg-[#121212] p-4">
-            <p className="font-[family-name:var(--font-display)] text-xl uppercase">Your video · {mmss(secs)}</p>
+            <div className="flex items-start justify-between gap-3">
+              <p className="font-[family-name:var(--font-display)] text-xl uppercase">Your video · {mmss(secs)}</p>
+              {mode === "review" && <button type="button" onClick={hold} className="min-h-10 shrink-0 rounded-lg border border-border px-3 text-[13px]">✕ Close for now</button>}
+            </div>
+            {!ctx.client && <p className="text-[13px] text-dim">To use it as a check-in reply, tap Close for now, go to her check-in, and tap <b className="text-text">Open</b> on the &quot;Your video&quot; button at the top right. It stays there until you use it, download it or discard it.</p>}
             <video src={url} controls playsInline className="max-h-[55dvh] w-full rounded-xl bg-black" />
             {ctx.client && !ctx.checkin && (
               <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="A line of text with your video"
