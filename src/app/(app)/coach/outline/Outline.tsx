@@ -246,8 +246,9 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
   const [gGhost, setGGhost] = useState<{ x: number; y: number } | null>(null);
   const [gOver, setGOver] = useState<string | null>(null);
   const justMoved = useRef(false);
-  const clip = useRef<{ text: string; html: string } | null>(null);
+  const clip = useRef<{ text: string; html: string; done?: boolean } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const mouseIsDown = useRef(false);
 
   // ── focus after a change ──
   const pending = useRef<{ id: string; at: "start" | "end" | number; note?: boolean } | null>(null);
@@ -387,7 +388,14 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
       el.textContent = clip.current.text; el.style.cssText = "position:fixed;left:-9999px;top:0;white-space:pre";
       document.body.appendChild(el);
       const r = document.createRange(); r.selectNodeContents(el); const ws = window.getSelection(); ws?.removeAllRanges(); ws?.addRange(r);
-      setTimeout(() => { el.remove(); window.getSelection()?.removeAllRanges(); clip.current = null; }, 0);
+      setTimeout(() => {
+        const c = clip.current; el.remove(); window.getSelection()?.removeAllRanges(); clip.current = null;
+        if (c && !c.done) { // the browser didn't run its copy: write to the clipboard directly
+          const cb = navigator.clipboard; if (!cb) return;
+          const plainOnly = () => cb.writeText(c.text).catch(() => {});
+          try { cb.write([new ClipboardItem({ "text/plain": new Blob([c.text], { type: "text/plain" }), "text/html": new Blob([c.html], { type: "text/html" }) })]).catch(plainOnly); } catch { plainOnly(); }
+        }
+      }, 0);
       setFlash(`${cut ? "Cut" : "Copied"} ${ids.length === 1 ? "1 bullet" : `${ids.length} bullets`}`);
       setTimeout(() => setFlash(null), 1600);
       if (cut) setTimeout(() => opsRef.current.deleteSel(), 0);
@@ -491,11 +499,26 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
     window.addEventListener("keydown", key);
     const copy = (e: ClipboardEvent) => {
       const c = clip.current; if (!c || !e.clipboardData) return;
-      e.preventDefault(); e.clipboardData.setData("text/plain", c.text); e.clipboardData.setData("text/html", c.html);
+      e.preventDefault(); e.clipboardData.setData("text/plain", c.text); e.clipboardData.setData("text/html", c.html); c.done = true;
     };
     document.addEventListener("copy", copy); document.addEventListener("cut", copy);
+    // Highlighting text across two or more bullets (e.g. a drag that starts in the margin) becomes a bullet selection.
+    const rowOf = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>("[data-planner] [data-before]")?.dataset.before;
+    const selChange = () => {
+      if (clip.current || gdrag.current || box.current?.active) return;
+      const s = window.getSelection(); if (!s || s.isCollapsed || !s.anchorNode || !s.focusNode) return;
+      const a = rowOf(s.anchorNode), f = rowOf(s.focusNode);
+      if (!a || !f || a === f) return;
+      setSel({ anchor: a, focus: f });
+      if (mouseIsDown.current) { box.current = { id: a, active: true }; document.body.style.userSelect = "none"; }
+      (document.activeElement as HTMLElement | null)?.blur(); s.removeAllRanges();
+    };
+    const md = () => { mouseIsDown.current = true; }, mu = () => { mouseIsDown.current = false; };
+    document.addEventListener("selectionchange", selChange);
+    window.addEventListener("mousedown", md, true); window.addEventListener("mouseup", mu, true);
     return () => {
       document.removeEventListener("copy", copy); document.removeEventListener("cut", copy);
+      document.removeEventListener("selectionchange", selChange); window.removeEventListener("mousedown", md, true); window.removeEventListener("mouseup", mu, true);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
       window.removeEventListener("pointerdown", down); window.removeEventListener("keydown", key);
     };
