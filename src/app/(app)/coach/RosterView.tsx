@@ -9,6 +9,7 @@ import { DayPopup } from "@/components/FoodWeek";
 import type { FoodWeekData } from "@/lib/food-week";
 import { TextLink } from "./clients/[id]/WelcomeButton";
 import SeeHerApp from "./clients/[id]/SeeHerApp";
+import MoveToLeads from "./clients/[id]/MoveToLeads";
 import type { RosterRow } from "@/lib/roster";
 import { smsLink } from "./text/TextQueue";
 import { markClientTexted } from "./text/actions";
@@ -293,6 +294,7 @@ export default function RosterView({ rows }: { rows: RosterRow[] }) {
                 {one?.checkin?.id && <Link href={`/coach/checkins/${one.checkin.id}`} className={act}>Week {one.checkin.week} check-in</Link>}
                 {one && <Link href={`/coach/clients/${one.id}#food`} className={act}>Food · 7 days</Link>}
                 {one && <Link href={`/coach/clients/${one.id}/workouts`} className={act}>Workouts</Link>}
+                {one && <MoveToLeads clientId={one.id} first={one.first} className={`${act} border-[#5a2a2a] text-[#ff8a7e]`} onDone={() => setPicked(new Set())} />}
                 <button type="button" disabled={pending} onClick={() => start(async () => {
                   let ok = 0;
                   for (const r of pickedRows) { const x = await resendWelcome(r.id).catch(() => ({ ok: false })); if (x.ok) ok++; }

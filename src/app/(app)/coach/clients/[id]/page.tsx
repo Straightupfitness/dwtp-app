@@ -12,6 +12,7 @@ import CoachWorkoutDays from "@/components/CoachWorkoutDays";
 import { loadSchedule, loadWorkoutWeek } from "@/lib/workouts";
 import { defaultWorkoutDays } from "@/lib/calendar";
 import RemoveClient from "@/components/RemoveClient";
+import MoveToLeads from "./MoveToLeads";
 import SignInCodeButton from "@/components/SignInCodeButton";
 import BlueprintReply from "@/components/BlueprintReply";
 import { blueprintDone } from "@/lib/blueprint";
@@ -211,6 +212,7 @@ export default async function CoachClient({ params, searchParams }: { params: Pr
             <WelcomeButton clientId={id} failed={welcome === "failed"} />
             <SignInCodeButton clientId={id} first={first} phone={(p.phone as string | null) ?? null} />
           </AdminStuff>
+          {p.status !== "cancelled" && <MoveToLeads clientId={id} first={first} />}
         </div>
       </header>
 
