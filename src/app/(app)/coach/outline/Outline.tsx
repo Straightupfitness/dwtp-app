@@ -246,6 +246,8 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
   const [gGhost, setGGhost] = useState<{ x: number; y: number } | null>(null);
   const [gOver, setGOver] = useState<string | null>(null);
   const justMoved = useRef(false);
+  const clip = useRef<{ text: string; html: string } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
 
   // ── focus after a change ──
   const pending = useRef<{ id: string; at: "start" | "end" | number; note?: boolean } | null>(null);
@@ -364,6 +366,32 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
       const step = (hi - lo) / (ids.length + 1);
       commit(ids.map((id, n) => ({ ...m.get(id)!, parent_id: parent, position: lo + step * (n + 1) })));
     },
+    // December 20: ⌘C / ⌘X on highlighted bullets. Copies them with everything under them, as an indented
+    // list ("- " and two spaces per level, like Workflowy) plus a formatted version for Docs, Notes and email.
+    copySel(cut: boolean) {
+      const ids = selRootsRef.current; if (!ids.length) return;
+      const m = latest.current, k = kidsRef.current; const vis = (i: Item) => showDone || !i.done;
+      const txt: string[] = [];
+      const html = (id: string, d: number): string => {
+        const i = m.get(id); if (!i) return "";
+        txt.push(`${"  ".repeat(d)}- ${plain(i.text)}`);
+        if (i.note?.trim()) for (const l of i.note.split("\n")) txt.push(`${"  ".repeat(d + 1)}${l}`);
+        const ks = (k.get(id) ?? []).filter(vis);
+        const note = i.note?.trim() ? `<br><span style="color:#777">${i.note.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</span>` : "";
+        return `<li>${i.text}${note}${ks.length ? `<ul>${ks.map((c) => html(c.id, d + 1)).join("")}</ul>` : ""}</li>`;
+      };
+      const h = `<ul>${ids.map((id) => html(id, 0)).join("")}</ul>`;
+      clip.current = { text: txt.join("\n"), html: h };
+      // A real (hidden) text selection, so the browser's own copy runs; the copy listener then fills in both versions.
+      const el = document.createElement("div");
+      el.textContent = clip.current.text; el.style.cssText = "position:fixed;left:-9999px;top:0;white-space:pre";
+      document.body.appendChild(el);
+      const r = document.createRange(); r.selectNodeContents(el); const ws = window.getSelection(); ws?.removeAllRanges(); ws?.addRange(r);
+      setTimeout(() => { el.remove(); window.getSelection()?.removeAllRanges(); clip.current = null; }, 0);
+      setFlash(`${cut ? "Cut" : "Copied"} ${ids.length === 1 ? "1 bullet" : `${ids.length} bullets`}`);
+      setTimeout(() => setFlash(null), 1600);
+      if (cut) setTimeout(() => opsRef.current.deleteSel(), 0);
+    },
     paste(i: Item, text: string) {
       const lines = parseIndented(text); if (!lines.length) return;
       const esc = (x: string) => cleanHtml(x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
@@ -447,6 +475,7 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
       if (!selRef.current) return;
       const t = e.target as HTMLElement | null;
       if (t?.matches("input, textarea, [contenteditable=true]")) return;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key.toLowerCase() === "c" || e.key.toLowerCase() === "x")) { opsRef.current.copySel(e.key.toLowerCase() === "x"); return; } // no preventDefault: the browser copies
       if (e.key === "Escape") { e.preventDefault(); setSel(null); return; }
       if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); opsRef.current.deleteSel(); return; }
       if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey) { e.preventDefault(); opsRef.current.extend(e.key === "ArrowUp" ? -1 : 1); return; }
@@ -460,7 +489,13 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
     window.addEventListener("pointercancel", up);
     window.addEventListener("pointerdown", down);
     window.addEventListener("keydown", key);
+    const copy = (e: ClipboardEvent) => {
+      const c = clip.current; if (!c || !e.clipboardData) return;
+      e.preventDefault(); e.clipboardData.setData("text/plain", c.text); e.clipboardData.setData("text/html", c.html);
+    };
+    document.addEventListener("copy", copy); document.addEventListener("cut", copy);
     return () => {
+      document.removeEventListener("copy", copy); document.removeEventListener("cut", copy);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
       window.removeEventListener("pointerdown", down); window.removeEventListener("keydown", key);
     };
@@ -570,9 +605,9 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
           {selRoots.length === 1 ? "1 bullet" : `${selRoots.length} bullets`}
         </div>
       )}
-      {sel && selIds.size > 0 && !gGhost && (
+      {((sel && selIds.size > 0) || flash) && !gGhost && (
         <div className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full bg-[#111] px-4 py-2 text-[12px] text-white shadow-xl">
-          {selIds.size} selected · drag to move · Delete removes · Esc to cancel
+          {flash ?? `${selIds.size} selected · ⌘C copies · drag to move · Delete removes · Esc to cancel`}
         </div>
       )}
 
