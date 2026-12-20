@@ -83,6 +83,17 @@ function placeAtX(el: HTMLElement, x: number | null, line: "first" | "last") {
   else placeCaret(el, line === "first" ? "start" : "end");
 }
 
+/** Put the caret in a bullet where the mouse clicked (falls back to the end). */
+function placeAtPoint(el: HTMLElement, x: number, y: number) {
+  el.focus();
+  const sel = window.getSelection(); if (!sel) return;
+  const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+  let r: Range | null = null;
+  if (d.caretPositionFromPoint) { const p = d.caretPositionFromPoint(x, y); if (p) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); r.collapse(true); } }
+  else if (d.caretRangeFromPoint) r = d.caretRangeFromPoint(x, y);
+  if (r && el.contains(r.startContainer)) { sel.removeAllRanges(); sel.addRange(r); } else placeCaret(el, "end");
+}
+
 // ── showing a bullet: tags and bare links become clickable (only while she isn't typing in it) ──
 const TAG = /(^|[\s(])([#@][\w-]+)/g;
 const URL_RE = /\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)"']/g;
@@ -231,7 +242,7 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
   const selIdsRef = useRef(selIds); const selRootsRef = useRef(selRoots);
   useEffect(() => { selIdsRef.current = selIds; selRootsRef.current = selRoots; }, [selIds, selRoots]);
   const box = useRef<{ id: string; active: boolean } | null>(null);
-  const gdrag = useRef<{ x: number; y: number; live: boolean } | null>(null);
+  const gdrag = useRef<{ x: number; y: number; live: boolean; id: string } | null>(null);
   const [gGhost, setGGhost] = useState<{ x: number; y: number } | null>(null);
   const [gOver, setGOver] = useState<string | null>(null);
   const justMoved = useRef(false);
@@ -422,7 +433,12 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
         if (before || inList(e.clientX, e.clientY)) opsRef.current.moveSel(before);
         return;
       }
-      if (g) return;
+      if (g) { // December 20: a plain click inside the selection unselects and puts the cursor in that bullet
+        setSel(null);
+        const el = document.querySelector<HTMLElement>(`[data-ot="${g.id}"]`);
+        if (el) placeAtPoint(el, e.clientX, e.clientY);
+        return;
+      }
       const b = box.current; box.current = null;
       if (b?.active) { document.body.style.userSelect = ""; window.getSelection()?.removeAllRanges(); justMoved.current = true; setTimeout(() => { justMoved.current = false; }, 60); }
     };
@@ -453,7 +469,7 @@ export default function Outline({ initial, embedded = false }: { initial: Item[]
     if (e.pointerType !== "mouse" || e.button !== 0) return;
     const t = e.target as HTMLElement; const row = t.closest<HTMLElement>("[data-before]"); const id = row?.dataset.before;
     if (!id || t.closest("button[aria-label='Expand'], button[aria-label='Collapse'], textarea")) return;
-    if (selIds.has(id)) { e.preventDefault(); e.stopPropagation(); gdrag.current = { x: e.clientX, y: e.clientY, live: false }; return; } // drag the whole selection
+    if (selIds.has(id)) { e.preventDefault(); e.stopPropagation(); gdrag.current = { x: e.clientX, y: e.clientY, live: false, id }; return; } // hold and drag moves the whole selection; a plain click goes into that bullet
     const active = (document.activeElement as HTMLElement | null)?.dataset.ot;
     if (e.shiftKey && (active || sel)) { e.preventDefault(); e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); setSel({ anchor: sel?.anchor ?? active!, focus: id }); return; }
     if (sel) setSel(null);
@@ -627,6 +643,15 @@ const Line = memo(function Line({ item, depth, hasKids, title = false, ops, dnd,
     if ((k === "ArrowUp" || k === "ArrowDown") && e.shiftKey && (mod || e.altKey)) { e.preventDefault(); o.move(item, k === "ArrowUp" ? -1 : 1); return; }
     if (k === "ArrowUp" && mod) { e.preventDefault(); o.collapse(item, true); return; }
     if (k === "ArrowDown" && mod) { e.preventDefault(); o.collapse(item, false); return; }
+    // December 20: → at the end of a bullet goes to the next one; ← at the start goes to the previous one.
+    if ((k === "ArrowRight" || k === "ArrowLeft") && !e.shiftKey && !e.altKey && !mod && window.getSelection()?.isCollapsed) {
+      const right = k === "ArrowRight";
+      if (right ? !textAfter(t) : !textBefore(t)) {
+        const rows = [...document.querySelectorAll<HTMLElement>("[data-planner] [data-ot]")];
+        const n = rows.indexOf(t); const o = rows[n + (right ? 1 : -1)];
+        if (o) { e.preventDefault(); o.scrollIntoView({ block: "nearest" }); o.focus(); placeCaret(o, right ? "start" : "end"); return; }
+      }
+    }
     if (k === "ArrowRight" && e.altKey) { e.preventDefault(); setZoom(item.id); return; }
     if (k === "ArrowLeft" && e.altKey) { e.preventDefault(); const p = new URLSearchParams(location.search).get("z"); if (p) history.back(); return; }
     if (k === "ArrowUp" && !e.shiftKey && onFirstLine(t)) { e.preventDefault(); o.up(item, caretX(t)); return; }
