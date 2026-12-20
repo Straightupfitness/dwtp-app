@@ -145,34 +145,45 @@ export async function removeClient(clientId: string) {
   revalidatePath("/", "layout");
   return { ok: true };
 }
-/**
- * December 20 (Michael): a client who stops goes back to Leads, marked Source "Former client" (like the KPIs one).
- * If she was a lead before (same email or phone), that lead is reused; otherwise a new one is made. Then she's
- * removed from his clients (status "cancelled": off the list, no reminders, everything kept, Restore brings her back).
- */
+/** December 20 (Michael): a client who stops goes back to Leads as a former client, and off the KPIs (see former-client.ts). */
 export async function moveClientToLeads(clientId: string) {
   const { supabase } = await coach();
-  const { data: p, error: e0 } = await supabase.from("profiles").select("full_name, email, phone, plan, program_start, role").eq("id", clientId).single();
-  if (e0 || !p || p.role !== "client") return { error: e0?.message ?? "Client not found." };
-  const [first, ...rest] = String(p.full_name ?? "").trim().split(/\s+/);
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
-  const was = [p.plan ? `plan: ${p.plan}` : null, p.program_start ? `started ${p.program_start}` : null].filter(Boolean).join(", ");
-  const line = `Former client (moved from Clients ${today})${was ? `: ${was}` : ""}.`;
-  const email = (p.email as string | null)?.trim().toLowerCase() || null;
-  const digits = String(p.phone ?? "").replace(/\D/g, "").slice(-10);
-  // Her old lead, if there is one.
-  const { data: leads } = await supabase.from("leads").select("id, email, phone, notes, lead_source");
-  const old = (leads ?? []).find((l) => (email && String(l.email ?? "").trim().toLowerCase() === email)
-    || (digits.length === 10 && String(l.phone ?? "").replace(/\D/g, "").slice(-10) === digits));
-  const now = new Date().toISOString();
-  const { error: e1 } = old
-    ? await supabase.from("leads").update({ lead_source: "Former client", notes: [line, old.notes].filter(Boolean).join("\n"), updated_at: now }).eq("id", old.id)
-    : await supabase.from("leads").insert({ first_name: first ?? "", last_name: rest.join(" "), email, phone: p.phone ?? null, source: "manual", lead_source: "Former client", notes: line });
-  if (e1) return { error: /does not exist|schema cache/i.test(e1.message) ? "Run the leads SQL files in Supabase first." : e1.message };
-  const { error: e2 } = await supabase.from("profiles").update({ status: "cancelled" }).eq("id", clientId).eq("role", "client");
-  if (e2) return { error: e2.message };
+  const { moveToFormerClient } = await import("@/lib/former-client");
+  const r = await moveToFormerClient(supabase, { profileId: clientId });
+  if (r.error) return r;
   revalidatePath("/", "layout");
+  revalidatePath("/coach/kpis");
   revalidatePath("/coach/leads");
+  return { ok: true };
+}
+
+/**
+ * December 20 (Michael): her spot on the KPIs, from her client page. kpiId links her to an existing KPI client,
+ * "new" adds her to the KPIs, and slotId sets Online or her in-person time slot.
+ */
+export async function setKpiSpot(clientId: string, v: { slotId?: string; link?: string }) {
+  const { supabase } = await coach();
+  const { data: p } = await supabase.from("profiles").select("full_name, program_start").eq("id", clientId).single();
+  if (!p) return { error: "Client not found." };
+  let { data: row } = await supabase.from("kpi_clients").select("id").eq("profile_id", clientId).limit(1).maybeSingle();
+  if (v.link === "new") {
+    const { data: last } = await supabase.from("kpi_clients").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
+    const { data, error } = await supabase.from("kpi_clients").insert({ name: p.full_name ?? "", profile_id: clientId, slot_id: v.slotId ?? null,
+      started_on: p.program_start ?? null, position: ((last?.position as number | null) ?? 0) + 1 }).select("id").single();
+    if (error) return { error: error.message };
+    row = data;
+  } else if (v.link) {
+    await supabase.from("kpi_clients").update({ profile_id: null }).eq("profile_id", clientId).neq("id", v.link);
+    const { error } = await supabase.from("kpi_clients").update({ profile_id: clientId }).eq("id", v.link);
+    if (error) return { error: error.message };
+    row = { id: v.link };
+  }
+  if (v.slotId && row) {
+    const { error } = await supabase.from("kpi_clients").update({ slot_id: v.slotId }).eq("id", row.id);
+    if (error) return { error: error.message };
+  }
+  revalidatePath(`/coach/clients/${clientId}`);
+  revalidatePath("/coach/kpis");
   return { ok: true };
 }
 export async function restoreClient(clientId: string) {

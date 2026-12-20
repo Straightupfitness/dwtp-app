@@ -21,7 +21,7 @@ export default function MoveToLeads({ clientId, first, className = "", onDone }:
   if (!sure) return <button type="button" onClick={() => setSure(true)} className={className || "inline-flex min-h-10 items-center rounded-lg border border-[#5a2a2a] px-3 text-[13px] font-semibold text-[#ff8a7e]"}>Move to Leads</button>;
   return (
     <span className="inline-flex max-w-sm shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[#5a2a2a] bg-[#1a0f0f] p-2 text-[13px]">
-      <span className="text-[#ffb4ab]">Move {first} to Leads as a former client? She comes off your Clients list and can&apos;t open the app. Nothing is deleted.</span>
+      <span className="text-[#ffb4ab]">Move {first} to Leads as a former client? She comes off your Clients list and your KPIs (her time slot opens up) and can&apos;t open the app. Nothing is deleted.</span>
       <button type="button" onClick={() => setSure(false)} className="min-h-9 rounded-lg border border-border px-3">Cancel</button>
       <button type="button" disabled={pending} onClick={go} className="min-h-9 rounded-lg bg-[#b3261e] px-3 font-semibold text-white disabled:opacity-50">{pending ? "Moving…" : `Yes, move ${first}`}</button>
       {err && <span className="w-full text-[var(--red)]">{err}</span>}

@@ -18,7 +18,7 @@ export default function RemoveClient({ clientId, first, removed }: { clientId: s
       {!removed ? (
         ask === "remove" ? (
           <div className="space-y-2">
-            <p className="text-[13px] text-[#cfcfcf]">She goes back to your Leads (marked as a former client), drops off your Clients list, stops getting reminders, and can&apos;t open the app (she&apos;ll see that her program has ended). Nothing is deleted. You can restore her anytime.</p>
+            <p className="text-[13px] text-[#cfcfcf]">She goes back to your Leads (marked as a former client), drops off your Clients list and your KPIs, stops getting reminders, and can&apos;t open the app (she&apos;ll see that her program has ended). Nothing is deleted. You can restore her anytime.</p>
             <div className="flex gap-2">
               <button type="button" onClick={() => setAsk("")} className="min-h-10 flex-1 rounded-xl border border-border text-[13px]">Cancel</button>
               <button type="button" disabled={pending} onClick={() => run(() => moveClientToLeads(clientId), () => { router.push("/coach/leads"); router.refresh(); })} className="min-h-10 flex-1 rounded-xl bg-[#b3261e] text-[13px] font-semibold text-white disabled:opacity-50">{pending ? "Moving…" : `Yes, move ${first} to Leads`}</button>

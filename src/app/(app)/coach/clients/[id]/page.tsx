@@ -13,6 +13,7 @@ import { loadSchedule, loadWorkoutWeek } from "@/lib/workouts";
 import { defaultWorkoutDays } from "@/lib/calendar";
 import RemoveClient from "@/components/RemoveClient";
 import MoveToLeads from "./MoveToLeads";
+import KpiSpot from "./KpiSpot";
 import SignInCodeButton from "@/components/SignInCodeButton";
 import BlueprintReply from "@/components/BlueprintReply";
 import { blueprintDone } from "@/lib/blueprint";
@@ -116,6 +117,19 @@ export default async function CoachClient({ params, searchParams }: { params: Pr
   const visible = state.circles.filter((c) => c.kind === "growth" || c.status === "open");
 
   const first = ((p.full_name as string | null) ?? "her").split(" ")[0];
+  // December 20 (Michael): her KPI spot (Online, or in person and her time slot), linked by profile_id.
+  const [{ data: kpiSlots }, { data: kpiRows }] = await Promise.all([
+    supabase.from("kpi_slots").select("id, name, position").order("position"),
+    supabase.from("kpi_clients").select("id, name, slot_id, profile_id"),
+  ]);
+  const myKpi = (kpiRows ?? []).find((k) => k.profile_id === id) ?? null;
+  const slotName = new Map((kpiSlots ?? []).map((s) => [s.id as string, s.name as string]));
+  const fullLow = String(p.full_name ?? "").trim().toLowerCase();
+  const kpiCandidates = (kpiRows ?? []).filter((k) => !k.profile_id).map((k) => {
+    const n = String(k.name ?? "").trim().toLowerCase();
+    const likely = n === fullLow || n.split(" ")[0] === fullLow.split(" ")[0] || (!!n.split(" ")[1] && n.split(" ")[1] === fullLow.split(" ").at(-1));
+    return { id: k.id as string, name: String(k.name ?? ""), slot: k.slot_id ? slotName.get(k.slot_id as string) ?? null : null, likely };
+  }).sort((a, b) => Number(b.likely) - Number(a.likely) || a.name.localeCompare(b.name));
   // November 17: her cycle tracker (if she turned it on), one line under her weights.
   const cyc = await loadCycle(supabase, id, prog.data.today);
   const lastW = prog.data.weights[prog.data.weights.length - 1] ?? null;
@@ -214,6 +228,10 @@ export default async function CoachClient({ params, searchParams }: { params: Pr
           </AdminStuff>
           {p.status !== "cancelled" && <MoveToLeads clientId={id} first={first} />}
         </div>
+        {p.status !== "cancelled" && (
+          <KpiSpot clientId={id} first={first} slots={(kpiSlots ?? []).map((x) => ({ id: x.id as string, name: x.name as string }))}
+            slotId={(myKpi?.slot_id as string | null) ?? null} linked={!!myKpi} candidates={kpiCandidates} />
+        )}
       </header>
 
       {/* November 15: what needs his attention for her, at a glance. */}
