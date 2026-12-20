@@ -205,6 +205,20 @@ export function logFields(logType: string): ("weight" | "reps" | "seconds" | "no
  * (a Saturday workout, say). Only one week ahead, and only when this week is finished.
  */
 export async function earlyWeek(supabase: SupabaseClient, clientId: string): Promise<number | null> {
-  const cur = await loadWorkoutWeek(supabase, clientId);
-  return cur.phase && cur.strength.length > 0 && cur.strength.every((s) => s.done) ? cur.current + 1 : null;
+  return nextWeekOpen(await loadWorkoutWeek(supabase, clientId));
+}
+/** Last 2 days of her training week (e.g. Saturday and Sunday when her weeks start Monday). */
+export function lastTwoDays(today: string, start: string | null) {
+  if (!start) return false;
+  const d = Math.floor((Date.parse(today) - Date.parse(start)) / 86_400_000);
+  return d >= 0 && d % 7 >= 5;
+}
+/**
+ * Next week's workouts can be done (and saved to next week) once this week's are all done (November 7),
+ * or, from December 20, on the last 2 days of her week even if she's short (Sandra starts her week on Saturday).
+ */
+export function nextWeekOpen(wk: { phase: unknown; strength: { done: boolean }[]; current: number; today: string; start: string | null }): number | null {
+  if (!wk.phase) return null;
+  const allDone = wk.strength.length > 0 && wk.strength.every((s) => s.done);
+  return allDone || lastTwoDays(wk.today, wk.start) ? wk.current + 1 : null;
 }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { IconDumbbell } from "@/components/Icons";
-import { cardioType, KIND_NOTE, loadWorkoutWeek, phaseLabel, stageOf, type WorkoutCard } from "@/lib/workouts";
+import { cardioType, KIND_NOTE, loadWorkoutWeek, nextWeekOpen, phaseLabel, stageOf, type WorkoutCard } from "@/lib/workouts";
 import BackButton from "@/components/BackButton";
 import PhaseCard from "./PhaseCard";
 import WorkoutPicker from "./WorkoutPicker";
@@ -52,7 +52,8 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
   const data = has || preview ? await loadWorkoutWeek(supabase, user!.id, asked ?? 1) : first;
   const { phase } = data;
   // November 7: this week's all done, so next week's can start now.
-  const early = !preview && first.phase && first.strength.length > 0 && first.strength.every((s) => s.done) ? first.current + 1 : null;
+  const early = !preview ? nextWeekOpen(first) : null;
+  const allDoneNow = first.strength.length > 0 && first.strength.every((s) => s.done);
   const startable = !has || asked === data.current || (early !== null && asked === early);
   const stage = stageOf(phase?.stage ?? "DWTP", data.program.name);
   const done = data.strength.filter((s) => s.done).length;
@@ -125,7 +126,7 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
             </div>
           )}
           <div className="space-y-2.5">
-            {has && early !== null && asked === early && <p className="rounded-[14px] border border-[#1f3a24] bg-[#0f1a11] p-3 text-[13px] text-[#b7e4c0]">You finished this week, so you can start next week&apos;s workouts now. They count toward next week.</p>}
+            {has && early !== null && asked === early && <p className="rounded-[14px] border border-[#1f3a24] bg-[#0f1a11] p-3 text-[13px] text-[#b7e4c0]">{allDoneNow ? <>You finished this week, so you can start next week&apos;s workouts now.</> : <>Your week is almost over, so you can start next week&apos;s workouts now.</>} They count toward next week.</p>}
             {data.strength.map((w) => <DayCard key={w.id} w={w} next={has && early !== null && asked === early ? !w.done && data.strength.find((x) => !x.done)?.id === w.id : data.nextUp?.id === w.id} week={data.week} preview={preview || (has && !startable)} link={has} />)}
           </div>
           {data.strength.length > 0 && done === data.strength.length && (
