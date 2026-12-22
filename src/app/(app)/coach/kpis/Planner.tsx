@@ -543,7 +543,7 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
           const has = (kids.get(i.id)?.length ?? 0) > 0;
           return (
             <div key={i.id} data-before={i.id} {...dnd.bind(i.id, sel.has(i.id) && sel.size > 1 ? `${sel.size} bullets` : i.text || "Untitled")}
-              className={`group relative flex items-start rounded-md ${sel.has(i.id) ? "bg-[#2563eb]/30 ring-1 ring-[#3b82f6]/60" : ""} ${dnd.overBefore === i.id && dnd.dragging !== i.id ? "shadow-[inset_0_2px_0_var(--accent)]" : ""}`}
+              className={`group/row relative flex items-start rounded-md ${sel.has(i.id) ? "bg-[#2563eb]/30 ring-1 ring-[#3b82f6]/60" : ""} ${dnd.overBefore === i.id && dnd.dragging !== i.id ? "shadow-[inset_0_2px_0_var(--accent)]" : ""}`}
               style={{ paddingLeft: depth * 20, ...(dnd.dragging && (dnd.dragging === i.id || (sel.has(dnd.dragging) && sel.has(i.id))) ? { opacity: 0.35 } : {}) }}>
               {/* December 22: a highlighted bullet drags with the others; a plain click goes back into it. */}
               {sel.has(i.id) && <div className="absolute inset-0 z-10 cursor-grab" onClick={(e) => {
@@ -551,7 +551,7 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
                 setSel(new Set()); setFocus({ id: i.id, at });
               }} />}
               <button type="button" onClick={() => has && plan.patch(i.id, { collapsed: !i.collapsed })} aria-label={has ? (i.collapsed ? "Expand" : "Collapse") : undefined} tabIndex={-1}
-                className={`grid h-7 w-4 shrink-0 place-items-center text-[9px] text-dim ${has ? "opacity-60 hover:opacity-100 md:opacity-0 md:group-hover:opacity-100" : "invisible"}`}>{i.collapsed ? "▶" : "▼"}</button>
+                className={`grid h-7 w-4 shrink-0 place-items-center text-[9px] text-dim ${has ? "opacity-60 hover:opacity-100 md:opacity-0 md:group-hover/row:opacity-100" : "invisible"}`}>{i.collapsed ? "▶" : "▼"}</button>
               {/* November 20: the dot is the handle: drag it to move the bullet (and what's under it); click it to zoom in;
                   ⇧ or ⌘-click (or Pick several) to pick it. */}
               <button type="button" data-grip tabIndex={-1} title="Drag to move · click to zoom in · ⇧ or ⌘-click to pick"
@@ -565,7 +565,7 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
                   setZoom(i.id);
                 }}
                 className="grid h-7 w-6 shrink-0 cursor-grab touch-none place-items-center">
-                <span className={`block size-[8px] rounded-full transition group-hover:scale-125 ${sel.has(i.id) ? "bg-accent" : i.done ? "bg-[#5a5a5a]" : "bg-[#d0d0d0]"} ${has && i.collapsed ? "outline outline-[5px] outline-[#3a3a3a]" : ""}`} />
+                <span className={`block size-[8px] rounded-full transition group-hover/row:scale-125 ${sel.has(i.id) ? "bg-accent" : i.done ? "bg-[#5a5a5a]" : "bg-[#d0d0d0]"} ${has && i.collapsed ? "outline outline-[5px] outline-[#3a3a3a]" : ""}`} />
               </button>
               <textarea ref={(el) => { if (el) { refs.current.set(i.id, el); el.style.height = "0px"; el.style.height = `${el.scrollHeight}px`; } else refs.current.delete(i.id); }}
                 value={i.text} rows={1} onChange={(e) => plan.patch(i.id, { text: e.target.value.replace(/\n/g, " ") })}
@@ -574,7 +574,7 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
                 style={i.color && PAINT[i.color] ? { background: `${PAINT[i.color]}38`, boxShadow: `inset 3px 0 0 ${PAINT[i.color]}` } : undefined} />
               {/* December 22: highlight a bullet in a color (hover on a computer; 🎨 in the phone toolbar). */}
               <button type="button" tabIndex={-1} onClick={() => setPalette(palette === i.id ? null : i.id)} aria-label="Highlight color" title="Highlight color"
-                className="mt-1 grid size-5 shrink-0 place-items-center rounded-full opacity-0 transition hover:opacity-100 group-hover:opacity-60 max-md:hidden">
+                className="mt-1 grid size-5 shrink-0 place-items-center rounded-full opacity-0 transition hover:opacity-100 group-hover/row:opacity-60 max-md:hidden">
                 <span className="block size-2.5 rounded-full border border-[#888]" style={i.color && PAINT[i.color] ? { background: PAINT[i.color], borderColor: PAINT[i.color] } : undefined} /></button>
               {palette === i.id && (
                 <div data-palette className="absolute right-0 top-7 z-30 flex gap-1 rounded-full border border-border bg-[#141414] p-1 shadow-xl">
