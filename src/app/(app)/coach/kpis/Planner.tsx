@@ -339,9 +339,9 @@ export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Pl
       {(sel.size > 0 || flash) && (
         // December 22: a bar at the bottom of the screen, so it shows wherever the highlighted bullets are.
         <div data-selbar className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+64px)] z-40 flex justify-center px-3">
-          <p className="flex flex-wrap items-center gap-2 rounded-full border border-accent/60 bg-[#1f1708]/95 px-4 py-1.5 text-[13px] shadow-xl backdrop-blur">
+          <p className="flex flex-wrap items-center gap-2 rounded-full border border-accent/60 bg-[#1f1708]/95 px-4 py-1.5 text-[13px] text-white shadow-xl backdrop-blur">
             {flash ? <b>{flash}</b> : <>
-              <b>{sel.size} picked</b><span className="hidden text-dim sm:inline">Drag to move · ⌘C copies</span>
+              <b>{sel.size} picked</b><span className="hidden text-[#b5b5b5] sm:inline">Drag to move · ⌘C copies</span>
               <span className="flex items-center gap-1">{Object.entries(PAINT).map(([k, hex]) => (
                 <button key={k} type="button" onClick={() => paint([...sel], k)} aria-label={`Highlight ${k}`} className="size-6 rounded-full border border-black/40" style={{ background: hex }} />))}
                 <button type="button" onClick={() => paint([...sel], null)} aria-label="No highlight" className="grid size-6 place-items-center rounded-full border border-border text-[11px] text-dim">✕</button></span>
