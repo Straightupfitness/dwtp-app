@@ -326,6 +326,16 @@ export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Pl
         <button type="button" onClick={() => { setSelMode((x) => !x); setSel(new Set()); }} aria-pressed={selMode} className={`min-h-10 rounded-xl border px-3 text-[12px] ${selMode ? "border-accent text-accent" : "border-border text-dim"}`}>{selMode ? "Done picking" : "Pick several"}</button>
         <Saved s={plan.status} />
       </div>
+
+      <div className="grid gap-2 md:grid-cols-2">
+        {BOXES.map((b) => <OutlineBox key={b.box} {...b} {...shared} />)}
+      </div>
+      <OutlineBox {...PROJECTS} {...shared} />
+      <details className="text-[12px] text-dim">
+        <summary className="cursor-pointer">How it works (keyboard shortcuts)</summary>
+        <p className="mt-1 leading-relaxed">Each box (and each Plan of attack step) works like Workflowy. Drag a step&apos;s number onto another step to swap them · Drag across bullets to highlight them, then drag the highlight to move them (Shift+click or Shift+↑ / ↓ highlights too; a plain click goes back into a bullet; ⌘C / ⌘X copy or cut them; Delete removes them) · Hover a bullet and click the small circle on the right (🎨 on a phone) to color it · Drag a bullet by its dot into another box, up or down, or onto a day and time in the scheduler; everything under it comes along · ⇧ or ⌘-click dots to pick several, then drag one to move them all (Esc lets go, Delete removes them) · Enter: new bullet · Tab / Shift+Tab: indent / outdent · ↑ ↓ (or → at the end of a line, ← at the start): move between bullets · Ctrl/⌘+Enter: complete · Ctrl/⌘+↑ / ↓: collapse / expand · Ctrl/⌘+Shift+↑ / ↓: move a bullet up / down · Backspace on an empty bullet: delete it · Ctrl/⌘+Shift+Backspace: delete a bullet with everything under it · ⌘Z / Ctrl+Z: undo · ⇧⌘Z / Ctrl+Y: redo · Click a bullet&apos;s dot to zoom in. Paste an indented list (like a Workflowy export) to bring it all in at once.</p>
+      </details>
+      </Section>
       {(sel.size > 0 || flash) && (
         // December 22: a bar at the bottom of the screen, so it shows wherever the highlighted bullets are.
         <div data-selbar className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+64px)] z-40 flex justify-center px-3">
@@ -341,16 +351,6 @@ export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Pl
           </p>
         </div>
       )}
-
-      <div className="grid gap-2 md:grid-cols-2">
-        {BOXES.map((b) => <OutlineBox key={b.box} {...b} {...shared} />)}
-      </div>
-      <OutlineBox {...PROJECTS} {...shared} />
-      <details className="text-[12px] text-dim">
-        <summary className="cursor-pointer">How it works (keyboard shortcuts)</summary>
-        <p className="mt-1 leading-relaxed">Each box (and each Plan of attack step) works like Workflowy. Drag a step&apos;s number onto another step to swap them · Drag across bullets to highlight them, then drag the highlight to move them (Shift+click or Shift+↑ / ↓ highlights too; a plain click goes back into a bullet; ⌘C / ⌘X copy or cut them; Delete removes them) · Hover a bullet and click the small circle on the right (🎨 on a phone) to color it · Drag a bullet by its dot into another box, up or down, or onto a day and time in the scheduler; everything under it comes along · ⇧ or ⌘-click dots to pick several, then drag one to move them all (Esc lets go, Delete removes them) · Enter: new bullet · Tab / Shift+Tab: indent / outdent · ↑ ↓ (or → at the end of a line, ← at the start): move between bullets · Ctrl/⌘+Enter: complete · Ctrl/⌘+↑ / ↓: collapse / expand · Ctrl/⌘+Shift+↑ / ↓: move a bullet up / down · Backspace on an empty bullet: delete it · Ctrl/⌘+Shift+Backspace: delete a bullet with everything under it · ⌘Z / Ctrl+Z: undo · ⇧⌘Z / Ctrl+Y: redo · Click a bullet&apos;s dot to zoom in. Paste an indented list (like a Workflowy export) to bring it all in at once.</p>
-      </details>
-      </Section>
       {dnd.ghost}
     </div>
   );
