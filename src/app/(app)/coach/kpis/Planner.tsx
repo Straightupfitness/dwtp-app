@@ -4,6 +4,11 @@ import { createPortal } from "react-dom";
 import { useDnd } from "@/components/useDnd";
 import Section from "@/components/Section";
 import { deleteEvent, deleteItems, saveDay, saveEvent, saveItems, type CalEvent, type DayNumbers, type PlanItem } from "./items";
+import { caretPoint, onFirstLine, onLastLine, posAtColumn, posAtPoint } from "@/lib/textarea-caret";
+import { copyRich, escapeHtml } from "@/lib/copy-rich";
+
+/** December 22 (Michael): highlight colors for a bullet. */
+const PAINT: Record<string, string> = { yellow: "#facc15", green: "#22c55e", blue: "#38bdf8", red: "#f87171", purple: "#c084fc", orange: "#fb923c" };
 
 /**
  * November 19 (Michael): his planner on the KPIs tab. November 20: the Eisenhower matrix, where every box is an outline
@@ -195,17 +200,94 @@ export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Pl
     const hi = k < list.length ? list[k].position : lo + ids.length + 1;
     plan.put(ids.map((x, n) => { const m = byId.get(x)!; return { ...m, parent_id: parent, quadrant: parent ? null : (box as number | null), position: lo + ((hi - lo) * (n + 1)) / (ids.length + 1) }; }));
   });
-  // Esc lets go of the picked bullets; Delete / Backspace removes them (when not typing).
+  // December 22 (Michael): the Workflowy improvements here too. Drag across bullets in a box to highlight them (or
+  // Shift+↑ / ↓ at the edge of a bullet); drag the highlighted ones to move them; a plain click on one goes back into it;
+  // ⌘C / ⌘X copy or cut them with everything under them.
+  const range = useRef<{ box: HTMLElement; anchor: string; focus: string } | null>(null);
+  const sweep = useRef<{ box: HTMLElement; anchor: string; active: boolean } | null>(null);
+  const pickRange = useCallback((box: HTMLElement, anchor: string, focus: string) => {
+    const ids = [...box.querySelectorAll<HTMLElement>("[data-before]")].map((x) => x.dataset.before!);
+    const a = ids.indexOf(anchor), b = ids.indexOf(focus);
+    if (a < 0 || b < 0) return;
+    range.current = { box, anchor, focus };
+    (document.activeElement as HTMLElement | null)?.blur();
+    setSel(new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1)));
+  }, []);
+  const selRoots = useCallback(() => (sel.size ? picked([...sel][0]) : []), [sel, picked]);
+  const copySel = useCallback(() => {
+    const ids = selRoots(); if (!ids.length) return 0;
+    const lines: string[] = [];
+    const html = (id: string, d: number): string => {
+      const i = byId.get(id); if (!i) return "";
+      lines.push(`${"  ".repeat(d)}- ${i.done ? "[x] " : ""}${i.text}`);
+      const ks = (kids.get(id) ?? []).filter((c) => showDone || !c.done);
+      return `<li>${i.done ? "<s>" : ""}${escapeHtml(i.text)}${i.done ? "</s>" : ""}${ks.length ? `<ul>${ks.map((c) => html(c.id, d + 1)).join("")}</ul>` : ""}</li>`;
+    };
+    const h = `<ul>${ids.map((id) => html(id, 0)).join("")}</ul>`;
+    copyRich(lines.join("\n"), h);
+    return ids.length;
+  }, [selRoots, byId, kids, showDone]);
+  const [flash, setFlash] = useState("");
+  const paint = useCallback((ids: string[], color: string | null) => {
+    plan.put(ids.map((x) => byId.get(x)).filter((x): x is PlanItem => !!x).map((x) => ({ ...x, color })));
+  }, [plan, byId]);
+  useEffect(() => {
+    const rowAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-planner] [data-before]") ?? null;
+    const move = (e: PointerEvent) => {
+      const w = sweep.current; if (!w) return;
+      const r = rowAt(e.clientX, e.clientY); const id = r?.dataset.before;
+      if (!id || !w.box.contains(r) || (!w.active && id === w.anchor)) return;
+      if (!w.active) { w.active = true; document.body.style.userSelect = "none"; }
+      e.preventDefault(); window.getSelection()?.removeAllRanges();
+      pickRange(w.box, w.anchor, id);
+    };
+    const up = () => { const w = sweep.current; sweep.current = null; if (w?.active) document.body.style.userSelect = ""; };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+  }, [pickRange]);
+  const onPointerDownCapture = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("[data-selbar], [data-palette]")) return;
+    const row = t.closest<HTMLElement>("[data-before]"); const id = row?.dataset.before;
+    const box = row?.closest<HTMLElement>("[data-drop]");
+    if (!id || !box) { if (sel.size && !t.closest("button, input, select")) setSel(new Set()); return; }
+    if (sel.has(id) && !e.shiftKey) return; // the highlight drags (or a click goes back into the bullet)
+    if (e.pointerType !== "mouse" || !t.closest("textarea")) return;
+    const typingIn = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-before]")?.dataset.before;
+    if (e.shiftKey && (range.current?.anchor || typingIn)) { // Shift+click: everything from there to here
+      const anchor = range.current && range.current.box === box ? range.current.anchor : typingIn;
+      if (anchor) { e.preventDefault(); pickRange(box, anchor, id); return; }
+    }
+    if (sel.size) setSel(new Set());
+    sweep.current = { box, anchor: id, active: false };
+  };
+  // Esc lets go of the picked bullets; Delete / Backspace removes them; ⌘C / ⌘X copy or cut; Shift+↑ / ↓ grow it.
   useEffect(() => {
     if (!sel.size) return;
     const onKey = (e: KeyboardEvent) => {
-      const typing = (document.activeElement as HTMLElement | null)?.matches("input, textarea");
+      const typing = (document.activeElement as HTMLElement | null)?.matches("input, textarea, [contenteditable=true]");
       if (e.key === "Escape") { setSel(new Set()); return; }
-      if (!typing && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); plan.remove([...sel]); setSel(new Set()); }
+      if (typing) return;
+      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); plan.remove([...sel]); setSel(new Set()); return; }
+      const k = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === "c" || k === "x")) {
+        const n = copySel(); // no preventDefault: the browser copies
+        setFlash(`${k === "x" ? "Cut" : "Copied"} ${n === 1 ? "1 bullet" : `${n} bullets`}`); setTimeout(() => setFlash(""), 1600);
+        if (k === "x") { const ids = [...sel]; setTimeout(() => { plan.remove(ids); setSel(new Set()); }, 0); }
+        return;
+      }
+      if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && range.current) {
+        e.preventDefault();
+        const r = range.current; const ids = [...r.box.querySelectorAll<HTMLElement>("[data-before]")].map((x) => x.dataset.before!);
+        const n = ids[ids.indexOf(r.focus) + (e.key === "ArrowUp" ? -1 : 1)];
+        if (n) pickRange(r.box, r.anchor, n);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sel, plan]);
+  }, [sel, plan, copySel, pickRange]);
   // ⌘Z / Ctrl+Z undoes the last step here (and ⇧⌘Z / Ctrl+Y redoes it), unless she's typing in some other box on the page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -225,10 +307,10 @@ export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Pl
     return () => window.removeEventListener("keydown", onKey);
   }, [plan]);
   const setAll = (collapsed: boolean) => plan.put(items.filter((i) => (kids.get(i.id)?.length ?? 0) > 0 && i.collapsed !== collapsed).map((i) => ({ ...i, collapsed })));
-  const shared = { plan, items, byId, kids, roots, boxOf, dnd, showDone, needle: q.trim().toLowerCase(), sel, setSel, selMode };
+  const shared = { plan, items, byId, kids, roots, boxOf, dnd, showDone, needle: q.trim().toLowerCase(), sel, setSel, selMode, pickRange, paint };
 
   return (
-    <div data-planner className="space-y-4">
+    <div data-planner className="space-y-4" onPointerDownCapture={onPointerDownCapture}>
       <Section title="Plan of attack" icon="targets">
         <PlanOfAttack goals={goals} plan={plan} shared={shared} />
       </Section>
@@ -244,12 +326,20 @@ export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Pl
         <button type="button" onClick={() => { setSelMode((x) => !x); setSel(new Set()); }} aria-pressed={selMode} className={`min-h-10 rounded-xl border px-3 text-[12px] ${selMode ? "border-accent text-accent" : "border-border text-dim"}`}>{selMode ? "Done picking" : "Pick several"}</button>
         <Saved s={plan.status} />
       </div>
-      {sel.size > 0 && (
-        <p className="flex flex-wrap items-center gap-2 rounded-xl border border-accent/60 bg-[#1f1708] px-3 py-1.5 text-[13px]">
-          <b>{sel.size} picked</b><span className="text-dim">Drag one of them to move them all, or onto a day.</span>
-          <button type="button" onClick={() => { plan.remove([...sel]); setSel(new Set()); }} className="min-h-8 text-[var(--red)]">Delete</button>
-          <button type="button" onClick={() => setSel(new Set())} className="min-h-8 text-dim underline">Clear</button>
-        </p>
+      {(sel.size > 0 || flash) && (
+        // December 22: a bar at the bottom of the screen, so it shows wherever the highlighted bullets are.
+        <div data-selbar className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+64px)] z-40 flex justify-center px-3">
+          <p className="flex flex-wrap items-center gap-2 rounded-full border border-accent/60 bg-[#1f1708]/95 px-4 py-1.5 text-[13px] shadow-xl backdrop-blur">
+            {flash ? <b>{flash}</b> : <>
+              <b>{sel.size} picked</b><span className="hidden text-dim sm:inline">Drag to move · ⌘C copies</span>
+              <span className="flex items-center gap-1">{Object.entries(PAINT).map(([k, hex]) => (
+                <button key={k} type="button" onClick={() => paint([...sel], k)} aria-label={`Highlight ${k}`} className="size-6 rounded-full border border-black/40" style={{ background: hex }} />))}
+                <button type="button" onClick={() => paint([...sel], null)} aria-label="No highlight" className="grid size-6 place-items-center rounded-full border border-border text-[11px] text-dim">✕</button></span>
+              <button type="button" onClick={() => { plan.remove([...sel]); setSel(new Set()); }} className="min-h-8 text-[var(--red)]">Delete</button>
+              <button type="button" onClick={() => setSel(new Set())} className="min-h-8 text-dim underline">Clear</button>
+            </>}
+          </p>
+        </div>
       )}
 
       <div className="grid gap-2 md:grid-cols-2">
@@ -258,7 +348,7 @@ export function Matrix({ plan, events = [], daily = [], sales = {} }: { plan: Pl
       <OutlineBox {...PROJECTS} {...shared} />
       <details className="text-[12px] text-dim">
         <summary className="cursor-pointer">How it works (keyboard shortcuts)</summary>
-        <p className="mt-1 leading-relaxed">Each box works like Workflowy. Drag a bullet by its dot into another box, up or down, or onto a day and time in the scheduler; everything under it comes along · ⇧ or ⌘-click dots to pick several, then drag one to move them all (Esc lets go, Delete removes them) · Enter: new bullet · Tab / Shift+Tab: indent / outdent · ↑ ↓ (or → at the end of a line, ← at the start): move between bullets · Ctrl/⌘+Enter: complete · Ctrl/⌘+↑ / ↓: collapse / expand · Ctrl/⌘+Shift+↑ / ↓: move a bullet up / down · Backspace on an empty bullet: delete it · Ctrl/⌘+Shift+Backspace: delete a bullet with everything under it · ⌘Z / Ctrl+Z: undo · ⇧⌘Z / Ctrl+Y: redo · Click a bullet&apos;s dot to zoom in. Paste an indented list (like a Workflowy export) to bring it all in at once.</p>
+        <p className="mt-1 leading-relaxed">Each box (and each Plan of attack step) works like Workflowy. Drag a step&apos;s number onto another step to swap them · Drag across bullets to highlight them, then drag the highlight to move them (Shift+click or Shift+↑ / ↓ highlights too; a plain click goes back into a bullet; ⌘C / ⌘X copy or cut them; Delete removes them) · Hover a bullet and click the small circle on the right (🎨 on a phone) to color it · Drag a bullet by its dot into another box, up or down, or onto a day and time in the scheduler; everything under it comes along · ⇧ or ⌘-click dots to pick several, then drag one to move them all (Esc lets go, Delete removes them) · Enter: new bullet · Tab / Shift+Tab: indent / outdent · ↑ ↓ (or → at the end of a line, ← at the start): move between bullets · Ctrl/⌘+Enter: complete · Ctrl/⌘+↑ / ↓: collapse / expand · Ctrl/⌘+Shift+↑ / ↓: move a bullet up / down · Backspace on an empty bullet: delete it · Ctrl/⌘+Shift+Backspace: delete a bullet with everything under it · ⌘Z / Ctrl+Z: undo · ⇧⌘Z / Ctrl+Y: redo · Click a bullet&apos;s dot to zoom in. Paste an indented list (like a Workflowy export) to bring it all in at once.</p>
       </details>
       </Section>
       {dnd.ghost}
@@ -270,10 +360,11 @@ type Shared = {
   plan: Plan; items: PlanItem[]; byId: Map<string, PlanItem>; kids: Map<string, PlanItem[]>; roots: (b: Box) => PlanItem[]; boxOf: (i: PlanItem) => Box;
   dnd: ReturnType<typeof useDnd>; showDone: boolean; needle: string;
   sel: Set<string>; setSel: (s: Set<string>) => void; selMode: boolean;
+  pickRange: (box: HTMLElement, anchor: string, focus: string) => void; paint: (ids: string[], color: string | null) => void;
 };
 
 /** One box of the matrix (or Projects): an outline that works like Workflowy. */
-function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dnd, showDone, needle, sel, setSel, selMode, header }: { box: Box; title: string; sub: string; color: string; header?: (shut: boolean, toggle: () => void) => React.ReactNode } & Shared) {
+function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dnd, showDone, needle, sel, setSel, selMode, pickRange, paint, header }: { box: Box; title: string; sub: string; color: string; header?: (shut: boolean, toggle: () => void) => React.ReactNode } & Shared) {
   const goalId = typeof box === "string" ? box.slice(2) : null;
   const lastPick = useRef<string | null>(null);
   const [shut, setShut] = useState(false);
@@ -281,6 +372,14 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
   const [focus, setFocus] = useState<{ id: string; at?: number } | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLTextAreaElement>());
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [palette, setPalette] = useState<string | null>(null);
+  useEffect(() => {
+    if (!palette) return;
+    const close = (e: PointerEvent) => { if (!(e.target as HTMLElement).closest("[data-palette], [aria-label='Highlight color']")) setPalette(null); };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [palette]);
   const zoomItem = zoom ? byId.get(zoom) : undefined;
   const root = zoomItem && boxOf(zoomItem) === box ? zoom : null; // a line dragged to another box leaves this box's zoom
   const childrenOf = useCallback((pid: string | null) => (pid ? kids.get(pid) ?? [] : roots(box)), [kids, roots, box]);
@@ -388,11 +487,22 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
     if (e.key === "ArrowDown" && mod && e.shiftKey) { e.preventDefault(); move(i, 1); return; }
     if (e.key === "ArrowUp" && mod) { e.preventDefault(); if (kids.get(i.id)?.length) plan.patch(i.id, { collapsed: true }); return; }
     if (e.key === "ArrowDown" && mod) { e.preventDefault(); plan.patch(i.id, { collapsed: false }); return; }
-    if (e.key === "ArrowUp" && !e.shiftKey && el.selectionStart === el.selectionEnd && !el.value.slice(0, el.selectionStart).includes("\n")) {
-      const p = rows[idx - 1]; if (p) { e.preventDefault(); setFocus({ id: p.i.id }); } return;
+    // December 22: ↑ / ↓ from the top or bottom line of a (wrapped) bullet go to the next bullet, in the same column.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey) {
+      const up = e.key === "ArrowUp";
+      if (up ? onFirstLine(el) : onLastLine(el)) {
+        const o = rows[idx + (up ? -1 : 1)]; const t = o ? refs.current.get(o.i.id) : undefined;
+        if (o && t) { e.preventDefault(); setFocus({ id: o.i.id, at: posAtColumn(t, caretPoint(el, el.selectionStart).x, up ? "last" : "first") }); }
+      }
+      return;
     }
-    if (e.key === "ArrowDown" && !e.shiftKey && el.selectionStart === el.selectionEnd && !el.value.slice(el.selectionEnd).includes("\n")) {
-      const n = rows[idx + 1]; if (n) { e.preventDefault(); setFocus({ id: n.i.id, at: 0 }); } return;
+    // December 22: Shift+↑ at the very start (or Shift+↓ at the very end) highlights whole bullets.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && !mod && boxRef.current) {
+      const up = e.key === "ArrowUp";
+      if (el.selectionStart === el.selectionEnd && el.selectionStart === (up ? 0 : el.value.length)) {
+        const o = rows[idx + (up ? -1 : 1)]; if (o) { e.preventDefault(); pickRange(boxRef.current, i.id, o.i.id); }
+      }
+      return;
     }
     // November 20: → at the end of a line goes to the start of the next one; ← at the start goes to the end of the last one.
     if (e.key === "ArrowRight" && !e.shiftKey && el.selectionStart === el.selectionEnd && el.selectionEnd === el.value.length) {
@@ -410,7 +520,7 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
   const zone = goalId ? `goal-${goalId}` : box === null ? "box-p" : `box-${box}`;
 
   return (
-    <div data-drop={zone} className={`flex flex-col rounded-xl border bg-card p-2.5 transition ${shut ? "" : "min-h-40"}`}
+    <div ref={boxRef} data-drop={zone} className={`flex flex-col rounded-xl border bg-card p-2.5 transition ${shut ? "" : "min-h-40"}`}
       style={{ borderColor: `${color}88`, ...(dnd.over === zone ? { boxShadow: `0 0 0 2px ${color}` } : {}) }}>
       {/* November 20: each box opens and closes (a closed box still takes drops); titles in the display font. */}
       {header ? header(shut, () => setShut((x) => !x)) : <>
@@ -433,8 +543,13 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
           const has = (kids.get(i.id)?.length ?? 0) > 0;
           return (
             <div key={i.id} data-before={i.id} {...dnd.bind(i.id, sel.has(i.id) && sel.size > 1 ? `${sel.size} bullets` : i.text || "Untitled")}
-              className={`group flex items-start rounded-md ${sel.has(i.id) ? "bg-accent/15" : ""} ${dnd.overBefore === i.id && dnd.dragging !== i.id ? "shadow-[inset_0_2px_0_var(--accent)]" : ""}`}
+              className={`group relative flex items-start rounded-md ${sel.has(i.id) ? "bg-[#2563eb]/30 ring-1 ring-[#3b82f6]/60" : ""} ${dnd.overBefore === i.id && dnd.dragging !== i.id ? "shadow-[inset_0_2px_0_var(--accent)]" : ""}`}
               style={{ paddingLeft: depth * 20, ...(dnd.dragging && (dnd.dragging === i.id || (sel.has(dnd.dragging) && sel.has(i.id))) ? { opacity: 0.35 } : {}) }}>
+              {/* December 22: a highlighted bullet drags with the others; a plain click goes back into it. */}
+              {sel.has(i.id) && <div className="absolute inset-0 z-10 cursor-grab" onClick={(e) => {
+                const t = refs.current.get(i.id); const at = t ? posAtPoint(t, e.clientX, e.clientY) : undefined;
+                setSel(new Set()); setFocus({ id: i.id, at });
+              }} />}
               <button type="button" onClick={() => has && plan.patch(i.id, { collapsed: !i.collapsed })} aria-label={has ? (i.collapsed ? "Expand" : "Collapse") : undefined} tabIndex={-1}
                 className={`grid h-7 w-4 shrink-0 place-items-center text-[9px] text-dim ${has ? "opacity-60 hover:opacity-100 md:opacity-0 md:group-hover:opacity-100" : "invisible"}`}>{i.collapsed ? "▶" : "▼"}</button>
               {/* November 20: the dot is the handle: drag it to move the bullet (and what's under it); click it to zoom in;
@@ -455,7 +570,20 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
               <textarea ref={(el) => { if (el) { refs.current.set(i.id, el); el.style.height = "0px"; el.style.height = `${el.scrollHeight}px`; } else refs.current.delete(i.id); }}
                 value={i.text} rows={1} onChange={(e) => plan.patch(i.id, { text: e.target.value.replace(/\n/g, " ") })}
                 onKeyDown={(e) => key(e, i, idx)} onPaste={(e) => paste(i, e)} onFocus={() => setActive(i.id)}
-                className={`min-h-7 flex-1 resize-none overflow-hidden bg-transparent py-[3px] pr-1 text-[14px] leading-[22px] outline-none ${i.done ? "text-dim line-through" : ""}`} />
+                className={`min-h-7 flex-1 resize-none overflow-hidden rounded py-[3px] pr-1 text-[14px] leading-[22px] outline-none ${i.color && PAINT[i.color] ? "px-1" : "bg-transparent"} ${i.done ? "text-dim line-through" : ""}`}
+                style={i.color && PAINT[i.color] ? { background: `${PAINT[i.color]}38`, boxShadow: `inset 3px 0 0 ${PAINT[i.color]}` } : undefined} />
+              {/* December 22: highlight a bullet in a color (hover on a computer; 🎨 in the phone toolbar). */}
+              <button type="button" tabIndex={-1} onClick={() => setPalette(palette === i.id ? null : i.id)} aria-label="Highlight color" title="Highlight color"
+                className="mt-1 grid size-5 shrink-0 place-items-center rounded-full opacity-0 transition hover:opacity-100 group-hover:opacity-60 max-md:hidden">
+                <span className="block size-2.5 rounded-full border border-[#888]" style={i.color && PAINT[i.color] ? { background: PAINT[i.color], borderColor: PAINT[i.color] } : undefined} /></button>
+              {palette === i.id && (
+                <div data-palette className="absolute right-0 top-7 z-30 flex gap-1 rounded-full border border-border bg-[#141414] p-1 shadow-xl">
+                  {Object.entries(PAINT).map(([k, hex]) => (
+                    <button key={k} type="button" onClick={() => { paint(sel.has(i.id) ? [...sel] : [i.id], k); setPalette(null); }} aria-label={`Highlight ${k}`}
+                      className={`size-6 rounded-full border ${i.color === k ? "border-white" : "border-black/40"}`} style={{ background: hex }} />))}
+                  <button type="button" onClick={() => { paint(sel.has(i.id) ? [...sel] : [i.id], null); setPalette(null); }} aria-label="No highlight" className="grid size-6 place-items-center rounded-full border border-border text-[11px] text-dim">✕</button>
+                </div>
+              )}
               {i.sched_at && <span className="mt-1 shrink-0 rounded bg-accent/15 px-1.5 text-[10.5px] leading-5 text-accent" title="On your schedule">
                 {new Date(i.sched_at).toLocaleDateString("en-US", { weekday: "short" })} {new Date(i.sched_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "").replace(" ", "").toLowerCase()}</span>}
             </div>
@@ -468,7 +596,7 @@ function OutlineBox({ box, title, sub, color, plan, byId, kids, roots, boxOf, dn
       {act && actIdx >= 0 && (
         <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+64px)] z-20 mt-1 flex justify-center gap-1 rounded-xl border border-border bg-[#141414]/95 p-1 backdrop-blur md:hidden">
           {([["⇤", "Outdent", () => outdent(act)], ["⇥", "Indent", () => indent(act)], ["↑", "Move up", () => move(act, -1)], ["↓", "Move down", () => move(act, 1)],
-            ["✓", act.done ? "Not done" : "Complete", () => plan.patch(act.id, { done: !act.done })], ["🗑", "Delete", () => del(act, actIdx)]] as [string, string, () => void][]).map(([icon, label, fn]) => (
+            ["✓", act.done ? "Not done" : "Complete", () => plan.patch(act.id, { done: !act.done })], ["🎨", "Highlight color", () => setPalette(palette === act.id ? null : act.id)], ["🗑", "Delete", () => del(act, actIdx)]] as [string, string, () => void][]).map(([icon, label, fn]) => (
             <button key={label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={fn} aria-label={label} className="min-h-10 min-w-10 rounded-lg px-2 text-[15px] text-[#d0d0d0] active:bg-[#262626]">{icon}</button>
           ))}
         </div>
@@ -777,6 +905,31 @@ function PlanOfAttack({ goals, plan, shared }: { goals: PlanItem[]; plan: Plan; 
   const COLORS = ["#f5a623", "#22c55e", "#38bdf8", "#c084fc", "#fb7185"];
   const [now] = useState(() => Date.now());
   const cols = Math.min(5, goals.length + (goals.length < 5 ? 1 : 0));
+  // December 22 (Michael): drag a step's number onto another step to swap them (step 2 ↔ step 3).
+  const [swap, setSwap] = useState<{ id: string; n: number; x: number; y: number; over: string | null } | null>(null);
+  const swapRef = useRef<{ id: string; n: number; x: number; y: number; live: boolean } | null>(null);
+  const goalsRef = useRef(goals);
+  useEffect(() => { goalsRef.current = goals; }, [goals]);
+  useEffect(() => {
+    const goalAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-goal]")?.dataset.goal ?? null;
+    const move = (e: PointerEvent) => {
+      const d = swapRef.current; if (!d) return;
+      if (!d.live && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
+      d.live = true; e.preventDefault(); document.body.style.userSelect = "none";
+      const over = goalAt(e.clientX, e.clientY);
+      setSwap({ id: d.id, n: d.n, x: e.clientX, y: e.clientY, over: over === d.id ? null : over });
+    };
+    const up = (e: PointerEvent) => {
+      const d = swapRef.current; swapRef.current = null; if (!d?.live) return;
+      document.body.style.userSelect = ""; setSwap(null);
+      const to = goalAt(e.clientX, e.clientY);
+      const a = goalsRef.current.find((g) => g.id === d.id), b = goalsRef.current.find((g) => g.id === to);
+      if (a && b && a.id !== b.id) plan.put([{ ...a, position: b.position }, { ...b, position: a.position }]);
+    };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+  }, [plan]);
   return (
     <div className="overflow-x-auto">
       <div className="grid min-w-[40rem] gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, cols)}, minmax(0, 1fr))` }}>
@@ -784,11 +937,13 @@ function PlanOfAttack({ goals, plan, shared }: { goals: PlanItem[]; plan: Plan; 
           const due = g.sched_at ? g.sched_at.slice(0, 10) : "";
           const left = due ? Math.ceil((Date.parse(due + "T12:00:00") - now) / 86_400_000) : null;
           return (
-            <OutlineBox key={g.id} box={`g:${g.id}`} title={g.text} sub="" color={COLORS[k % 5]} {...shared}
+            <div key={g.id} data-goal={g.id} className={`rounded-xl transition ${swap?.over === g.id ? "ring-2 ring-white" : ""} ${swap?.id === g.id ? "opacity-40" : ""}`}>
+            <OutlineBox box={`g:${g.id}`} title={g.text} sub="" color={COLORS[k % 5]} {...shared}
               header={(shut, toggle) => (
                 <div className="space-y-0.5">
                   <div className="flex items-start gap-1">
-                    <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-bold text-black" style={{ background: COLORS[k % 5] }}>{k + 1}</span>
+                    <span onPointerDown={(e) => { if (e.button === 0) { e.preventDefault(); swapRef.current = { id: g.id, n: k + 1, x: e.clientX, y: e.clientY, live: false }; } }}
+                      title="Drag onto another step to swap them" className="mt-0.5 grid size-5 shrink-0 cursor-grab touch-none select-none place-items-center rounded-full text-[11px] font-bold text-black" style={{ background: COLORS[k % 5] }}>{k + 1}</span>
                     <textarea value={g.text} rows={1} placeholder="What you'll get done" onChange={(e) => plan.patch(g.id, { text: e.target.value.replace(/\n/g, " ") })}
                       ref={(el) => { if (el) { el.style.height = "0px"; el.style.height = `${el.scrollHeight}px`; } }}
                       className={`min-w-0 flex-1 resize-none overflow-hidden bg-transparent font-[family-name:var(--font-display)] text-[15px] uppercase leading-tight outline-none ${g.done ? "text-dim line-through" : ""}`} style={{ color: g.done ? undefined : COLORS[k % 5] }} />
@@ -806,12 +961,15 @@ function PlanOfAttack({ goals, plan, shared }: { goals: PlanItem[]; plan: Plan; 
                   </div>
                 </div>
               )} />
+            </div>
           );
         })}
         {goals.length < 5 && (
           <button type="button" onClick={add} className="min-h-40 rounded-xl border border-dashed border-[#3a3a3a] text-[13px] font-semibold text-accent">+ Add {goals.length ? `a ${["", "second", "third", "fourth", "fifth"][goals.length]} goal` : "your first goal"}</button>
         )}
       </div>
+      {swap && <div className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white px-3 py-1.5 text-[13px] font-semibold text-black shadow-xl" style={{ left: swap.x, top: swap.y }}>
+        Step {swap.n}{swap.over ? ` ↔ step ${goals.findIndex((g) => g.id === swap.over) + 1}` : ""}</div>}
     </div>
   );
 }
