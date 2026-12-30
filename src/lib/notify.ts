@@ -8,9 +8,11 @@ import { adminClient } from "./supabase/admin";
  * (when `email` is given and she hasn't turned email off). `dedupeKey` makes sure it only ever goes once.
  * Never throws: a failed notification must not break the action that triggered it.
  */
+/** html: a finished email (lessons). fallback: send it only if no push reached her. greet: false leaves out "Hi <name>,". */
+type Mail = { subject: string; text: string; html?: string; fallback?: boolean; greet?: boolean };
 export type Note = {
   title: string; body: string; url: string;
-  email?: { subject: string; text: string; html?: string } | "push-fallback";  // html: a finished email (lessons)  // "push-fallback": email only if she has no push devices
+  email?: Mail | "push-fallback";  // "push-fallback": email only if she has no push devices
   dedupeKey?: string;
 };
 
@@ -81,11 +83,12 @@ async function notifyOne(userId: string, note: Note) {
     }));
   }
 
-  const wantEmail = note.email && p?.email && p.email_notifications && !(note.email === "push-fallback" && pushed > 0);
+  const onlyIfNoPush = note.email === "push-fallback" || (typeof note.email === "object" && note.email.fallback);
+  const wantEmail = note.email && p?.email && p.email_notifications && !(onlyIfNoPush && pushed > 0);
   if (wantEmail) {
-    const e: { subject: string; text: string; html?: string } = note.email === "push-fallback" ? { subject: note.title, text: note.body } : note.email!;
+    const e: Mail = note.email === "push-fallback" ? { subject: note.title, text: note.body } : note.email!;
     if (e.html) await sendEmail(p!.email!, e.subject, e.text, undefined, e.html);
-    else await sendEmail(p!.email!, e.subject, `${e.text}\n\nOpen the app: ${APP_URL()}${note.url}`, p?.full_name ?? undefined);
+    else await sendEmail(p!.email!, e.subject, `${e.text}\n\nOpen the app: ${APP_URL()}${note.url}`, e.greet === false ? undefined : p?.full_name ?? undefined);
   }
 }
 

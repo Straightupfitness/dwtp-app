@@ -20,7 +20,9 @@ export async function sendMessage(clientId: string, body: string, attachmentPath
   const preview = body.trim() ? body.trim().slice(0, 120) : kind === "audio" ? "Sent a voice note" : kind === "video" ? "Sent you a video 🎥" : "Sent a photo";
   notifyLater(fromClient ? coachIds() : clientId, {
     title: fromClient ? (me?.full_name ?? "New message") : "Michael", body: preview,
-    url: fromClient ? `/coach/inbox/${clientId}` : "/chat", email: "push-fallback",
+    url: fromClient ? `/coach/inbox/${clientId}` : "/chat",
+    // December 30 (Michael): his email says "<name> sent you a message" and starts straight with her words, in full.
+    email: fromClient ? { subject: `${me?.full_name?.trim() || "A client"} sent you a message`, text: body.trim() || preview, fallback: true, greet: false } : "push-fallback",
   });
   revalidatePath("/", "layout");
   return { ok: true };
