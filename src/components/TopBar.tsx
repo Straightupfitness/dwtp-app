@@ -17,13 +17,13 @@ function Btn({ href, label, icon, badge, aria }: { href: string; label: string; 
 }
 
 /** Top of every screen: the lion (home) on the left; Calendar, Alerts, Search (and the FAQ), Chat and Account (her picture) on the right. */
-export default function TopBar({ coach, unread, alerts = 0, name, avatarPath }: {
-  coach: boolean; unread: number; alerts?: number; name: string | null; avatarPath: string | null;
+export default function TopBar({ coach, buyer = false, unread, alerts = 0, name, avatarPath }: {
+  coach: boolean; buyer?: boolean; unread: number; alerts?: number; name: string | null; avatarPath: string | null;
 }) {
   return (
     <header className="sticky top-0 z-20 border-b border-border/60 bg-bg/95 pt-[env(safe-area-inset-top)] backdrop-blur">
       <div className={`mx-auto flex h-14 items-center justify-between px-3 ${coach ? "max-w-md md:max-w-[1400px] md:px-8" : "max-w-md"}`}>
-        <Link href={coach ? "/coach" : "/today"} aria-label="Home">
+        <Link href={coach ? "/coach" : buyer ? "/challenge" : "/today"} aria-label="Home">
           <Image src="/brand/dwtp-logo.png" alt="DWTP" width={67} height={32} className="h-8 w-auto mix-blend-lighten" priority />
         </Link>
         <div className="flex items-center gap-0.5">

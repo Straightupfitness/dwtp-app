@@ -15,7 +15,8 @@ export default async function Inbox() {
   const { data: { user } } = await supabase.auth.getUser();
   const [{ data: msgs }, { data: clients }] = await Promise.all([
     supabase.from("messages").select("client_id, sender_id, body, attachment_path, created_at, read_at").order("created_at", { ascending: false }).limit(1000),
-    supabase.from("profiles").select("id, full_name, email, avatar_path").or("role.eq.client,program_start.not.is.null").order("full_name"),
+    // December 30: Blinking Method buyers too, once they've written (their daily replies land here).
+    supabase.from("profiles").select("id, full_name, email, avatar_path, role").or("role.eq.client,role.eq.buyer,program_start.not.is.null").order("full_name"),
   ]);
   const threads = new Map<string, { last: NonNullable<typeof msgs>[number]; unread: number }>();
   for (const m of msgs ?? []) {
@@ -38,7 +39,7 @@ export default async function Inbox() {
         .filter((u) => u.days <= 60).sort((a, b) => a.days - b.days),
     };
   } catch { /* no service key locally */ }
-  const rows = (clients ?? []).filter((c) => c.id !== user!.id || threads.has(c.id))
+  const rows = (clients ?? []).filter((c) => (c.id !== user!.id && c.role !== "buyer") || threads.has(c.id))
     .map((c) => ({ c, t: threads.get(c.id) }))
     .sort((a, b) => (b.t?.unread ?? 0) - (a.t?.unread ?? 0) || (b.t?.last.created_at ?? "").localeCompare(a.t?.last.created_at ?? ""));
 

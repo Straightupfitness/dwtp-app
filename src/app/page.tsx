@@ -7,5 +7,5 @@ export default async function Home() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-  redirect(me?.role === "coach" ? "/coach/inbox" : "/today");
+  redirect(me?.role === "coach" ? "/coach/inbox" : me?.role === "buyer" ? "/challenge" : "/today");
 }

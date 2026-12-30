@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   if (user) {
     const { data: me } = await supabase.from("profiles").select("role").eq("id", user.id).single();
     if (me?.role === "coach") return to(`/coach/training?paid=${order.id}`); // Michael testing his own page
-    if (user.id === order.client_id) return to(order.new_client ? "/start?paid=1" : "/");
+    if (user.id === order.client_id) return to(order.new_client ? await firstScreen(order.client_id!) : "/");
   }
   if (!order.new_client) return to("/"); // she already has the app: her home screen (sign in if needed)
 
@@ -35,11 +35,17 @@ export async function GET(req: NextRequest) {
   const { data: claim } = fresh
     ? await db.from("checkout_orders").update({ signed_in: true }).eq("id", order.id).eq("signed_in", false).select("id").maybeSingle()
     : { data: null };
-  if (!claim) return to("/start"); // the welcome email has her sign-in link
+  if (!claim) return to(`/buy/thanks?o=${order.id}`); // the welcome email has her sign-in link
   const { data: p } = await db.from("profiles").select("email").eq("id", order.client_id!).single();
   const { data, error } = await db.auth.admin.generateLink({ type: "magiclink", email: p!.email! });
   if (error || !data?.properties?.hashed_token) { console.error("checkout sign-in failed", safeError(error)); return to(`/buy/thanks?o=${order.id}`); }
   if (user) await supabase.auth.signOut({ scope: "local" });
   const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: data.properties.hashed_token, type: "magiclink" });
-  return to(vErr ? `/buy/thanks?o=${order.id}` : "/start?paid=1"); // ?paid=1: confetti on Start here
+  return to(vErr ? `/buy/thanks?o=${order.id}` : await firstScreen(order.client_id!)); // ?paid=1: confetti on Start here
+}
+
+/** A new program client starts at /start; a Blinking Method buyer at her challenge, with the thank-you video on top. */
+async function firstScreen(userId: string) {
+  const { data } = await adminClient().from("profiles").select("role").eq("id", userId).maybeSingle();
+  return data?.role === "buyer" ? "/challenge?paid=1" : "/start?paid=1";
 }

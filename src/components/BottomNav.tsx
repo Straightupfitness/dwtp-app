@@ -13,6 +13,11 @@ const CLIENT = [
   { href: "/workouts", label: "Workouts", Icon: IconWorkouts },
   { href: "/community", label: "Community", Icon: IconCommunity },
 ];
+// December 30: a Blinking Method buyer has her challenge and her chat with Michael.
+const BUYER = [
+  { href: "/challenge", label: "My 7 days", Icon: IconToday },
+  { href: "/chat", label: "Michael", Icon: IconCommunity },
+];
 const COACH = [
   { href: "/coach/kpis", label: "KPIs", Icon: IconKpis }, // November 17: left of Leads
   { href: "/coach/plan", label: "Plan", Icon: IconPlan }, // December 13: schedule, Eisenhower matrix, Workflowy
@@ -24,7 +29,7 @@ const COACH = [
   { href: "/community", label: "Community", Icon: IconCommunity },
 ];
 
-export default function BottomNav({ coach = false }: { coach?: boolean }) {
+export default function BottomNav({ coach = false, buyer = false }: { coach?: boolean; buyer?: boolean }) {
   const path = usePathname();
   // Count screens she has opened in this session, so Back knows there's somewhere in the app to go back to.
   useEffect(() => {
@@ -40,7 +45,7 @@ export default function BottomNav({ coach = false }: { coach?: boolean }) {
     vv?.addEventListener("resize", fix);
     return () => { document.removeEventListener("focusout", fix); document.removeEventListener("change", fix); vv?.removeEventListener("resize", fix); };
   }, []);
-  const tabs = coach ? COACH : CLIENT;
+  const tabs = coach ? COACH : buyer ? BUYER : CLIENT;
   // Circles and progress live on Today now (November 23); lessons live in the Calendar.
   // December 13: Workflowy lights up Plan; the old Workouts and Program pages light up Training.
   const here = coach ? (path.startsWith("/coach/outline") || path.startsWith("/coach/flowcharts") ? "/coach/plan" : path.startsWith("/coach/workouts") || path.startsWith("/coach/program") || path.startsWith("/coach/checkout") ? "/coach/training" : path) : path.startsWith("/circles") || path.startsWith("/progress") ? "/today" : path.startsWith("/lessons") ? "/calendar" : path;

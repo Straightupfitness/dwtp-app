@@ -49,9 +49,10 @@ export async function findInvite(token: string) {
   return { ...data, valid: Date.parse(data.expires_at) > Date.now() };
 }
 
-export async function sendWelcome(userId: string, email: string, name: string | null) {
+export async function sendWelcome(userId: string, email: string, name: string | null, kind: "program" | "challenge" = "program") {
   const link = await createInvite(userId);
   const first = name?.split(" ")[0];
+  if (kind === "challenge") return sendChallengeWelcome(email, first, link);
   const text = [
     first ? `Hi ${first},` : "Hi,",
     "Your DWTP app is ready. It's where your habits, food logging, weekly check-ins and messages with me live.",
@@ -72,4 +73,29 @@ export async function sendWelcome(userId: string, email: string, name: string | 
   </div>
 </div>`;
   return sendEmail(email, "Welcome to DWTP: your app is ready", text, undefined, html);
+}
+
+/** December 30: the welcome for a Blinking Method buyer (her 7 days live in the same app). */
+function sendChallengeWelcome(email: string, first: string | undefined, link: string) {
+  const text = [
+    first ? `Hi ${first},` : "Hi,",
+    "You're in. Your 7 days of the Blinking Method are in my app, and Day 0 is open now.",
+    `Tap this link on your phone to open it. No password needed:\n${link}`,
+    "Watch Day 0 tonight and use the Blinking Method the first time you wake up. Every morning, answer the day's question in the app. I read every reply myself.",
+    "Then, on iPhone: tap Share in Safari, then Add to Home Screen. On Android: tap the ⋮ menu, then Add to Home screen.",
+    `The link is just for you and works for ${INVITE_DAYS} days. Keep this email: you can use it again on a new phone.`,
+    "Talk to you tomorrow morning,\nMichael",
+  ].join("\n\n");
+  const html = `<div style="background:#0a0a0a;padding:32px 16px;font-family:system-ui,-apple-system,sans-serif">
+  <div style="max-width:440px;margin:0 auto;background:#141414;border:1px solid #1e1e1e;border-radius:18px;padding:28px 24px;color:#f5f5f5">
+    <p style="margin:0 0 4px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#f5a623">The Blinking Method</p>
+    <h1 style="margin:0 0 14px;font-size:26px;line-height:1.2">You're in${first ? `, ${first}` : ""}. Day 0 is open.</h1>
+    <p style="margin:0 0 22px;font-size:16px;line-height:1.5;color:#c8c8c8">Your 7 days live in my app. Watch Day 0 tonight and use the Blinking Method the first time you wake up. Tap the button on your phone to open it. No password needed.</p>
+    <a href="${link}" style="display:block;text-align:center;background:#f5a623;color:#0a0a0a;text-decoration:none;font-weight:600;font-size:17px;padding:16px 20px;border-radius:14px">Open my 7 days</a>
+    <p style="margin:24px 0 6px;font-size:14px;font-weight:600;color:#f5f5f5">Then put it on your Home Screen</p>
+    <p style="margin:0;font-size:14px;line-height:1.5;color:#c8c8c8">iPhone: tap Share in Safari, then <b>Add to Home Screen</b>.<br>Android: tap the ⋮ menu, then <b>Add to Home screen</b>.</p>
+    <p style="margin:22px 0 0;font-size:13px;line-height:1.5;color:#8a8a8a">This link is just for you and works for ${INVITE_DAYS} days.<br>Talk to you tomorrow morning,<br>Michael</p>
+  </div>
+</div>`;
+  return sendEmail(email, "You're in: your 7 days of the Blinking Method", text, undefined, html);
 }

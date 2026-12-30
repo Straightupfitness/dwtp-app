@@ -224,6 +224,10 @@ async function markPaid(order: CheckoutOrder, extra: { method: string | null; ph
   const like = email.replace(/[\\%_]/g, (c) => `\\${c}`);
   const name = [o.first_name, o.last_name].filter(Boolean).join(" ").trim() || email;
 
+  const { data: link } = o.link_id ? await db.from("checkout_links").select("*").eq("id", o.link_id).maybeSingle() : { data: null };
+  // December 30: a low-ticket page (the $27 Blinking Method) makes a buyer account, not a program client.
+  const lto = (link as { lto_product_id?: string | null } | null)?.lto_product_id ?? null;
+
   let clientId: string | null = null, isNew = false;
   const { data: existing } = await db.from("profiles").select("id").ilike("email", like).limit(1).maybeSingle();
   if (existing) clientId = existing.id as string;
@@ -231,8 +235,8 @@ async function markPaid(order: CheckoutOrder, extra: { method: string | null; ph
     const { data: created, error } = await db.auth.admin.createUser({ email, email_confirm: true, user_metadata: { full_name: name } });
     if (created?.user) {
       clientId = created.user.id; isNew = true;
-      await db.from("profiles").upsert({ id: clientId, email, full_name: name, role: "client", status: "onboarding", program_start: null, phone: o.phone });
-      await sendWelcome(clientId, email, name).catch((e) => console.error("checkout welcome failed", safeError(e)));
+      await db.from("profiles").upsert({ id: clientId, email, full_name: name, role: lto ? "buyer" : "client", status: lto ? "active" : "onboarding", program_start: null, phone: o.phone });
+      await sendWelcome(clientId, email, name, lto ? "challenge" : "program").catch((e) => console.error("checkout welcome failed", safeError(e)));
     } else {
       console.error("checkout createUser failed", safeError(error));
       const { data: again } = await db.from("profiles").select("id").ilike("email", like).limit(1).maybeSingle();
@@ -240,8 +244,11 @@ async function markPaid(order: CheckoutOrder, extra: { method: string | null; ph
     }
   }
   await db.from("checkout_orders").update({ client_id: clientId, new_client: isNew }).eq("id", o.id);
+  if (lto && clientId) {   // her Day 0 starts now (buying it again later keeps her first start)
+    const { error: aErr } = await db.from("lto_access").upsert({ user_id: clientId, product_id: lto, order_id: o.id }, { onConflict: "user_id,product_id", ignoreDuplicates: true });
+    if (aErr) console.error("checkout: challenge access failed", safeError(aErr));
+  }
 
-  const { data: link } = o.link_id ? await db.from("checkout_links").select("*").eq("id", o.link_id).maybeSingle() : { data: null };
   if (link) await recordSale({ ...o, client_id: clientId }, link as CheckoutLink, name).catch((e) => console.error("checkout: KPI/calendar record failed", safeError(e)));
   const what = link ? `${link.name} (${priceLine(link as CheckoutLink)})` : dollars(o.amount_cents);
   await notify(await coachIds(), {
