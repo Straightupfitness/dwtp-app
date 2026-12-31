@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { dollars, linkBySlug, offerOpen, priceLine } from "@/lib/pay";
-import BuyForm from "./BuyForm";
+import BuyChoice from "./BuyChoice";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +10,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 /** December 13 (Michael): one checkout page per link, one price per page. Replaces his SamCart pages. */
-export default async function BuyPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function BuyPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ or?: string }> }) {
   const link = await linkBySlug((await params).slug);
+  // December 31 (Michael): /buy/<slug>?or=<other-slug> shows both prices on one page (e.g. monthly or 6 months up front).
+  const orSlugs = String((await searchParams).or ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2);
+  const others = (await Promise.all(orSlugs.map(linkBySlug))).filter((l): l is NonNullable<typeof l> => !!l && offerOpen(l) && l.id !== link?.id);
   if (!link || !offerOpen(link)) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-3 px-6 text-center">
@@ -26,11 +29,17 @@ export default async function BuyPage({ params }: { params: Promise<{ slug: stri
     <main className="mx-auto min-h-dvh max-w-lg px-4 pb-16 pt-8">
       {test && <p className="mb-4 rounded-lg bg-[#7c3aed] px-3 py-2 text-center text-[13px] text-white">Test mode: no real money is charged.</p>}
       <p className="text-xs uppercase tracking-[0.15em] text-accent">Straight-Up Fitness</p>
-      <h1 className="mt-1 font-[family-name:var(--font-display)] text-3xl uppercase leading-tight">{link.name}</h1>
-      <p className="mt-2 text-2xl font-semibold">{priceLine(link)}</p>
-      <BuyForm
-        slug={link.slug} monthly={link.kind === "monthly"} amountCents={link.amount_cents}
-        payLabel={link.kind === "monthly" ? `Subscribe · ${dollars(link.amount_cents)} a month` : `Pay ${dollars(link.amount_cents)}`}
+      {others.length === 0 && (
+        <>
+          <h1 className="mt-1 font-[family-name:var(--font-display)] text-3xl uppercase leading-tight">{link.name}</h1>
+          <p className="mt-2 text-2xl font-semibold">{priceLine(link)}</p>
+        </>
+      )}
+      <BuyChoice
+        options={[link, ...others].map((l) => ({
+          slug: l.slug, name: l.name, price: priceLine(l), monthly: l.kind === "monthly", amountCents: l.amount_cents,
+          payLabel: l.kind === "monthly" ? `Subscribe · ${dollars(l.amount_cents)} a month` : `Pay ${dollars(l.amount_cents)}`,
+        }))}
         stripeKey={process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null}
         paypalId={process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID?.trim() || null}
       />

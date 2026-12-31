@@ -62,7 +62,8 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
       <div className="space-y-3">
         <h2 className="text-[13px] uppercase tracking-[0.15em] text-dim">Payment</h2>
         {stripePromise ? (
-          <Elements stripe={stripePromise} options={{ mode: monthly ? "subscription" : "payment", amount: amountCents, currency: "usd", appearance }}>
+          // key: a fresh payment form when she switches option (monthly and one-time payments work differently); her details stay
+          <Elements key={slug} stripe={stripePromise} options={{ mode: monthly ? "subscription" : "payment", amount: amountCents, currency: "usd", appearance }}>
             <Pay who={who} payLabel={payLabel} paypal={!!paypalId} start={start} onError={setError} />
           </Elements>
         ) : <p className="text-[14px] text-[#ff6b6b]">Payments aren&apos;t set up yet. Please contact Michael.</p>}
