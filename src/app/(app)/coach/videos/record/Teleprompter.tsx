@@ -123,17 +123,40 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets, page
     (async () => {
       try {
         stream.current?.getTracks().forEach((t) => t.stop());
-        const st = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, ...(camId ? { deviceId: { exact: camId } } : { facingMode: "user" }) },
-          audio: micId ? { deviceId: { exact: micId }, echoCancellation: true, noiseSuppression: true } : { echoCancellation: true, noiseSuppression: true },
-        });
+        // December 31: a remembered camera or mic that isn't plugged in now used to fail with a misleading
+        // "allow access" message (and no way to pick another). Now: try the remembered ones, then the defaults,
+        // then the camera alone; and say what actually went wrong.
+        const clean = { echoCancellation: true, noiseSuppression: true };
+        const tries: MediaStreamConstraints[] = [
+          { video: { width: { ideal: 1920 }, height: { ideal: 1080 }, ...(camId ? { deviceId: { exact: camId } } : { facingMode: "user" }) }, audio: micId ? { deviceId: { exact: micId }, ...clean } : clean },
+          ...(camId || micId ? [{ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: clean }] : []),
+          { video: true, audio: true },
+          { video: true, audio: false },
+        ];
+        let st: MediaStream | null = null, last: unknown = null, used = 0;
+        for (const [k, c] of tries.entries()) {
+          try { st = await navigator.mediaDevices.getUserMedia(c); used = k; break; }
+          catch (e) { last = e; if ((e as DOMException)?.name === "NotAllowedError" || (e as DOMException)?.name === "SecurityError") break; }
+        }
+        if (!st) throw last;
         if (stop) { st.getTracks().forEach((t) => t.stop()); return; }
         stream.current = st;
         if (live.current) { live.current.srcObject = st; live.current.play().catch(() => {}); }
         const all = await navigator.mediaDevices.enumerateDevices();
         setCams(all.filter((d) => d.kind === "videoinput")); setMics(all.filter((d) => d.kind === "audioinput"));
-        setErr("");
-      } catch { setErr("I couldn't open your camera. Allow camera and microphone access for this site, then reload."); }
+        if (used > 0 && (camId || micId)) { // the remembered device is gone: forget it and show what we're using
+          const v = st.getVideoTracks()[0]?.getSettings().deviceId ?? "", a = st.getAudioTracks()[0]?.getSettings().deviceId ?? "";
+          keep("dwtp-cam", v); keep("dwtp-mic", a);
+        }
+        setErr(st.getAudioTracks().length ? "" : "The camera is on, but I couldn't open a microphone. Check System Settings → Privacy & Security → Microphone for this browser.");
+      } catch (e) {
+        const name = (e as DOMException)?.name ?? "";
+        setErr(
+          name === "NotAllowedError" || name === "SecurityError" ? "The browser is blocking the camera. Allow camera and microphone for app.straightupfitness.com (and for this browser in System Settings → Privacy & Security → Camera), then quit and reopen the browser."
+          : name === "NotReadableError" || name === "AbortError" ? "Another app is using the camera (Zoom, FaceTime, Photo Booth, QuickTime, OBS…). Close it, then reload this page."
+          : name === "NotFoundError" || name === "OverconstrainedError" ? "I can't find a camera. Plug one in (or turn on your webcam), then reload this page."
+          : `I couldn't open your camera (${name || "unknown error"}). Reload the page to try again.`);
+      }
     })();
     return () => { stop = true; };
   }, [camId, micId]);
