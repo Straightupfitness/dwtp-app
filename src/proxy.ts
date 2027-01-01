@@ -2,7 +2,7 @@ import { supabaseKey, supabaseUrl } from "@/lib/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/welcome", "/buy", "/hi/", "/api/pay", "/u/", "/api/unsub", "/api/webhooks", "/api/cron", "/api/health/sync", "/sw.js", "/manifest.webmanifest", "/brand", "/sounds"];
+const PUBLIC_PATHS = ["/login", "/auth", "/welcome", "/buy", "/hi/", "/api/pay", "/u/", "/api/unsub", "/api/webhooks", "/api/cron", "/api/health/sync", "/sw.js", "/manifest.webmanifest", "/brand", "/sounds", "/f/"];
 
 // The path, for the server: Michael's "see her app" view applies to her pages, never to /coach (November 2).
 const withPath = (request: NextRequest) => {
@@ -98,5 +98,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|brand|manifest.webmanifest|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|brand|f/|manifest.webmanifest|favicon.ico).*)"],
 };
