@@ -31,6 +31,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
  * What he writes → the email. Plain writing with a little formatting: a blank line starts a new paragraph,
  * **bold**, *italic*, [words](https://link), a line starting "- " is a bullet, a line "[button: Text](https://link)"
  * is a gold button. {first} is her first name ("there" when unknown).
+ * January 1, 2027 (Michael): spacing shows as he types it. One empty line between paragraphs is one empty line in
+ * the email, and each extra empty line adds another (he likes airy, double-spaced emails).
  */
 export function renderBody(body: string) {
   const inline = (t: string) => esc(t)
@@ -38,14 +40,21 @@ export function renderBody(body: string) {
     .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" style="color:#b86e00">$1</a>')
     .replace(/\{first\}/g, "%recipient.first%");
-  const blocks = body.replace(/\r/g, "").split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
-  return blocks.map((b) => {
-    const btn = b.match(/^\[button:\s*([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i);
-    if (btn) return `<p style="margin:24px 0"><a href="${esc(btn[2])}" style="display:inline-block;background:#f5a623;color:#111;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:12px">${esc(btn[1])}</a></p>`;
+  // Lines with only spaces count as empty; the pieces alternate: a block, then the run of line breaks after it.
+  const parts = body.replace(/\r/g, "").replace(/^[ \t]+$/gm, "").replace(/^\n+|\s+$/g, "").split(/(\n{2,})/);
+  const gap = "1.55em"; // one empty line at the email's line height
+  const spacer = '<p style="margin:0;line-height:1.55">&nbsp;</p>';
+  const out: string[] = [];
+  parts.forEach((b, i) => {
+    if (i % 2 === 1) { out.push(spacer.repeat(Math.max(0, b.length - 2))); return; } // 2 breaks = the normal gap
+    if (!b.trim()) return;
+    const btn = b.trim().match(/^\[button:\s*([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i);
+    if (btn) { out.push(`<p style="margin:8px 0 ${gap}"><a href="${esc(btn[2])}" style="display:inline-block;background:#f5a623;color:#111;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:12px">${esc(btn[1])}</a></p>`); return; }
     const lines = b.split("\n");
-    if (lines.every((l) => /^[-•]\s+/.test(l))) return `<ul style="margin:0 0 16px;padding-left:22px">${lines.map((l) => `<li style="margin:4px 0">${inline(l.replace(/^[-•]\s+/, ""))}</li>`).join("")}</ul>`;
-    return `<p style="margin:0 0 16px">${lines.map(inline).join("<br>")}</p>`;
-  }).join("\n");
+    if (lines.every((l) => /^[-•]\s+/.test(l))) { out.push(`<ul style="margin:0 0 ${gap};padding-left:22px">${lines.map((l) => `<li style="margin:4px 0">${inline(l.replace(/^[-•]\s+/, ""))}</li>`).join("")}</ul>`); return; }
+    out.push(`<p style="margin:0 0 ${gap}">${lines.map(inline).join("<br>")}</p>`);
+  });
+  return out.join("\n");
 }
 export function renderText(body: string) {
   return body.replace(/\r/g, "")

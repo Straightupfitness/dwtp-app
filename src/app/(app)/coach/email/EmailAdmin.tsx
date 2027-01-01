@@ -230,7 +230,7 @@ function Editor({ value, tags, me, ready, onClose }: { value: Broadcast | null; 
         </div>
         <textarea ref={bodyRef} aria-label="Email" value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} rows={14} className={`${input} py-2 leading-relaxed`} />
       </div>
-      <p className="text-[12px] leading-relaxed text-dim">{"{first}"} = her first name · blank line = new paragraph · **bold** · *italic* · [words](https://link) · a line starting &quot;- &quot; = bullet · a line [button: Book your call](https://link) = a gold button. The unsubscribe link and your address are added at the bottom.</p>
+      <p className="text-[12px] leading-relaxed text-dim">{"{first}"} = her first name · blank line = new paragraph (extra blank lines add more space) · **bold** · *italic* · [words](https://link) · a line starting &quot;- &quot; = bullet · a line [button: Book your call](https://link) = a gold button. The unsubscribe link and your address are added at the bottom.</p>
 
       <div className="space-y-2 rounded-xl border border-border p-2.5">
         <p className="text-[14px]">Who gets it: <b className="text-white">{count == null ? "…" : n(count)}</b> {d.include_tags.length ? "contacts with any of these tags" : "contacts (everyone you can email)"}</p>
