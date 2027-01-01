@@ -101,8 +101,11 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
                         ? on ? "border-[#E93D3D] bg-[#FFF1D6]" : "border-[#E93D3D]/60 bg-[#FFF8E6]"
                         : on ? "border-accent bg-[#2a1f0a]" : "border-accent/50 bg-[#1a1408]"}`}>
                         <span className="flex items-start gap-3">
-                          <input type="checkbox" checked={on} onChange={() => setPicked(on ? picked.filter((x) => x !== b.id) : [...picked, b.id])}
-                            className={`mt-1 size-5 shrink-0 ${light ? "accent-[#E93D3D]" : "accent-[#f5a623]"}`} />
+                          <input type="checkbox" checked={on} onChange={() => setPicked(on ? picked.filter((x) => x !== b.id) : [...picked, b.id])} className="peer sr-only" />
+                          {/* a drawn box: phones show an empty native checkbox as a dark square that looks ticked */}
+                          <span aria-hidden className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border-2 text-[16px] font-bold leading-none peer-focus-visible:ring-2 ${light
+                            ? on ? "border-[#E93D3D] bg-[#E93D3D] text-white" : "border-[#E93D3D] bg-white"
+                            : on ? "border-accent bg-accent text-black" : "border-accent bg-[#141414]"}`}>{on ? "✓" : ""}</span>
                           <span className="min-w-0 flex-1">
                             <span className={`block text-[16px] font-bold leading-snug ${light ? "text-[#E93D3D]" : "text-accent"}`}>{b.title}</span>
                             {b.image && (

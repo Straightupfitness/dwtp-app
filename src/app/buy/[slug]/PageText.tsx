@@ -43,6 +43,7 @@ export default function PageText({ text, light }: { text?: string | null; light?
 
 /** **bold**, *italic* and [words](link) inside a line. */
 export function inline(s: string, linkClass = "text-accent"): ReactNode[] {
+  s = s.replace(/(\d) (g|am|pm|PT|lb|minutes)\b/g, "$1\u00a0$2"); // "40 g" and "5:30 pm" stay on one line
   const out: ReactNode[] = [];
   const re = /\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(((?:https:\/\/|\/|#|mailto:|sms:|tel:)[^\s)]+)\)/g;
   let last = 0, m: RegExpExecArray | null, k = 0;
