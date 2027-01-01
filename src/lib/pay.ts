@@ -21,6 +21,7 @@ export type CheckoutLink = {
 export type CheckoutPage = {
   id: string; slug: string; first_name: string; full_name: string | null; link_ids: string[];
   video_path: string | null; video_portrait: boolean | null; created_at: string;
+  script?: string | null; // December 31: the script for his video (teleprompter: Coach → Videos → Record → Personal pages)
 };
 export type CheckoutProduct = { id: string; name: string; weeks: number | null; position: number; created_at: string };
 

@@ -8,7 +8,7 @@ import { deletePersonalPage, savePersonalPage, setPageVideo } from "./actions";
 
 const input = "min-h-11 w-full rounded-xl border border-border bg-[#141414] px-3 text-[15px] text-white outline-none focus:border-accent";
 const small = "rounded-lg border border-border px-2.5 py-1.5 text-[13px]";
-type Draft = { id: string | null; first_name: string; full_name: string; link_ids: string[] };
+type Draft = { id: string | null; first_name: string; full_name: string; link_ids: string[]; script: string };
 
 /** Portrait or landscape, read in the browser before uploading. */
 function shape(file: File): Promise<boolean | null> {
@@ -58,7 +58,7 @@ export default function PersonalPages({ pages, links, base }: { pages: CheckoutP
           <h3 className="font-[family-name:var(--font-display)] text-[20px] uppercase leading-tight">Personal pages</h3>
           <p className="text-[12px] text-dim">&quot;Hi John!&quot;, your video for them, then their options. One link per person.</p>
         </div>
-        <button type="button" className={small} onClick={() => setDraft({ id: null, first_name: "", full_name: "", link_ids: ["", ""] })}>+ Page</button>
+        <button type="button" className={small} onClick={() => setDraft({ id: null, first_name: "", full_name: "", link_ids: ["", ""], script: "" })}>+ Page</button>
       </div>
 
       {draft && <PageForm key={draft.id ?? "new"} value={draft} links={live} onClose={() => setDraft(null)} />}
@@ -72,14 +72,15 @@ export default function PersonalPages({ pages, links, base }: { pages: CheckoutP
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">Hi {p.first_name}!{p.full_name && <span className="font-normal text-dim"> · {p.full_name}</span>}</p>
                 <p className="text-[13px] text-dim">{offers.map((l) => `${priceLine(l)}${l.active ? "" : " (turned off)"}`).join(" or ") || "No offers"}</p>
-                <p className={`text-[13px] ${p.video_path ? "text-[#4ade80]" : "text-[#fbbf24]"}`}>{p.video_path ? "✓ Video uploaded" : "No video yet"}</p>
+                <p className="text-[13px]"><span className={p.video_path ? "text-[#4ade80]" : "text-[#fbbf24]"}>{p.video_path ? "✓ Video uploaded" : "No video yet"}</span><span className="text-dim"> · {p.script ? "Script ready" : "No script"}</span></p>
                 <a href={`/hi/${p.slug}`} target="_blank" className="block truncate text-[13px] text-accent underline">{base}{p.slug}</a>
               </div>
               <button type="button" onClick={() => copy(p.slug)} className={`shrink-0 ${small}`}>{copied === p.slug ? "Copied" : "Copy link"}</button>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+              <a href={`/coach/videos/record?set=pp&code=${p.slug}`} className="font-semibold text-accent underline">🎬 Record with teleprompter</a>
               <VideoButton label={p.video_path ? "Replace video" : "Upload video"} onFile={(f) => upload(p, f)} />
-              <button type="button" className="text-dim underline" onClick={() => setDraft({ id: p.id, first_name: p.first_name, full_name: p.full_name ?? "", link_ids: [...p.link_ids, "", ""].slice(0, Math.max(2, p.link_ids.length)) })}>Edit</button>
+              <button type="button" className="text-dim underline" onClick={() => setDraft({ id: p.id, first_name: p.first_name, full_name: p.full_name ?? "", link_ids: [...p.link_ids, "", ""].slice(0, Math.max(2, p.link_ids.length)), script: p.script ?? "" })}>Edit</button>
               <button type="button" disabled={busy} className="text-dim underline" onClick={() => { if (confirm(`Delete the page for ${p.first_name}? The link stops working.`)) start(async () => { await deletePersonalPage(p.id); }); }}>Delete</button>
               {up[p.id] && <span className={up[p.id].startsWith("✓") ? "text-[#4ade80]" : up[p.id].endsWith("…") ? "text-dim" : "text-[#ff6b6b]"}>{up[p.id]}</span>}
             </div>
@@ -120,6 +121,9 @@ function PageForm({ value, links, onClose }: { value: Draft; links: CheckoutLink
           </select>
         </label>
       ))}
+      <label className="block text-[13px] text-dim">Script for your video (shows in the teleprompter)
+        <textarea rows={8} className={`${input} py-2 leading-relaxed`} value={v.script} onChange={(e) => setV({ ...v, script: e.target.value })} placeholder={`Hi ${v.first_name || "John"}! …`} />
+      </label>
       {err && <p className="text-[14px] text-[#ff6b6b]">{err}</p>}
       <div className="flex gap-2">
         <button type="button" disabled={busy} className="min-h-11 flex-1 rounded-xl bg-accent font-semibold text-black disabled:opacity-60"

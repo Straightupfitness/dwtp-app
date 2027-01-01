@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { registerVideo } from "../actions";
+import { setPageVideo } from "../../checkout/actions";
 import type { Script } from "@/lib/medal-scripts";
 
 type Mode = "setup" | "countdown" | "recording" | "review" | "uploading";
@@ -59,7 +60,10 @@ export type ScriptSet = { key: string; label: string };
  * text, the camera shrinks to a small framing preview, and the controls fold into one slim row. "Mirror" flips the
  * text in case the glass shows it backwards. The script sets: medals and Habits & Homework.
  */
-export default function Teleprompter({ scripts, uploaded, start, set, sets }: { scripts: Record<string, Script>; uploaded: string[]; start: string; set: string; sets: ScriptSet[] }) {
+export default function Teleprompter({ scripts, uploaded, start, set, sets, pages }: {
+  scripts: Record<string, Script>; uploaded: string[]; start: string; set: string; sets: ScriptSet[];
+  pages?: Record<string, string>; // December 31: personal pages (slug → page id): a take is saved onto that page
+}) {
   const codes = Object.keys(scripts);
   const [code, setCode] = useState(start);
   const [done, setDone] = useState<Set<string>>(() => new Set(uploaded));
@@ -106,6 +110,7 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
   const box = useRef<HTMLDivElement>(null);
   const pos = useRef(0);
   const s = scripts[code];
+  const label = pages ? (s?.medal ?? code) : code; // personal pages: "Hi John!" instead of the page code
   const text = s.text.replace(/\*/g, "");
   const parts = useMemo(() => text.split(/(\s+)/), [text]);
   const scriptWords = useMemo(() => parts.filter((x, k) => k % 2 === 0).map(norm), [parts]);
@@ -259,16 +264,16 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
   async function upload() {
     if (!blob) return;
     setMode("uploading"); setErr("");
-    const path = `${code}.mp4`;
+    const path = pages ? `personal/${code}-${Date.now().toString(36)}.mp4` : `${code}.mp4`;
     const sb = createClient();
     await fetch("/api/auth/keepalive", { cache: "no-store" }).catch(() => {});
     const { error } = await sb.storage.from("program-videos").upload(path, blob, { upsert: true, contentType: "video/mp4", cacheControl: "31536000" });
     if (error) { setErr(`Upload failed: ${error.message}`); setMode("review"); return; }
-    const r = await registerVideo({ code, path, portrait: vertical, seconds: secs || null, bytes: blob.size });
+    const r = pages ? await setPageVideo(pages[code], path, vertical) : await registerVideo({ code, path, portrait: vertical, seconds: secs || null, bytes: blob.size });
     if (r?.error) { setErr(r.error); setMode("review"); return; }
     setDone((d) => new Set(d).add(code));
     const next = codes.slice(at + 1).find((c) => !done.has(c));
-    setNote(`✓ ${code} uploaded.`);
+    setNote(`✓ ${label} uploaded.`);
     if (next) go(next); else redo();
   }
 
@@ -305,7 +310,7 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
       {sets.map((x) => <Link key={x.key} href={`/coach/videos/record?set=${x.key}`} aria-disabled={busy} className={`${btn} ${x.key === set ? "border-[#f5a623] text-[#f5a623]" : "text-white/70"} ${busy ? "pointer-events-none opacity-30" : ""}`}>{x.label}</Link>)}
       <button type="button" disabled={busy || at <= 0} onClick={() => go(codes[at - 1])} className={btn}>‹</button>
       <select value={code} disabled={busy} onChange={(e) => go(e.target.value)} className="max-w-[46vw] rounded-lg border border-white/20 bg-black px-2 py-1">
-        {codes.map((c) => <option key={c} value={c}>{done.has(c) ? "✓ " : ""}{c} · {scripts[c].circle} · {scripts[c].medal}</option>)}
+        {codes.map((c) => <option key={c} value={c}>{done.has(c) ? "✓ " : ""}{pages ? `${scripts[c].medal} · ${scripts[c].circle}` : `${c} · ${scripts[c].circle} · ${scripts[c].medal}`}</option>)}
       </select>
       <button type="button" disabled={busy || at >= codes.length - 1} onClick={() => go(codes[at + 1])} className={btn}>›</button>
       <span className="text-white/50">{done.size} of {codes.length} uploaded</span>
@@ -336,7 +341,7 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
     {mode === "setup" && <>
       <label className="flex items-center gap-1.5 text-white/70"><input type="checkbox" checked={vertical} onChange={(e) => { setVertical(e.target.checked); keep(vKey, e.target.checked ? "1" : "0"); }} /> Vertical (9:16){pv ? "" : ", like your phone videos"}</label>
       {devices}
-      <button type="button" onClick={begin} className={`${pv ? "min-h-10 px-5" : "min-h-12 px-7"} rounded-full bg-[#ef4444] text-[16px] font-bold`}>● {keepGoing ? `Start at ${code}` : `Record ${code}`}</button>
+      <button type="button" onClick={begin} className={`${pv ? "min-h-10 px-5" : "min-h-12 px-7"} rounded-full bg-[#ef4444] text-[16px] font-bold`}>● {keepGoing ? `Start at ${label}` : `Record ${label}`}</button>
       {!pv && <span className="text-[12px] text-white/50">Space = start / pause · Enter = stop · ↑ ↓ = move the script</span>}
     </>}
     {mode === "recording" && <>
@@ -345,7 +350,7 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets }: { 
       {following && <span className="max-w-[40vw] truncate text-[12px] text-white/50">Hearing: {heardText || "…"}</span>}
     </>}
     {reviewing && <>
-      <button type="button" disabled={mode === "uploading"} onClick={upload} className={`${pv ? "min-h-10" : "min-h-12"} rounded-full bg-[#f5a623] px-7 text-[16px] font-bold text-black disabled:opacity-60`}>{mode === "uploading" ? "Uploading…" : `⬆ Upload as ${code}${done.has(code) ? " (replaces it)" : ""}`}</button>
+      <button type="button" disabled={mode === "uploading"} onClick={upload} className={`${pv ? "min-h-10" : "min-h-12"} rounded-full bg-[#f5a623] px-7 text-[16px] font-bold text-black disabled:opacity-60`}>{mode === "uploading" ? "Uploading…" : `⬆ ${pages ? `Save to ${label}` : `Upload as ${code}`}${done.has(code) ? " (replaces it)" : ""}`}</button>
       <button type="button" disabled={mode === "uploading"} onClick={redo} className={`${pv ? "min-h-10" : "min-h-12"} rounded-full border border-white/30 px-6`}>↺ Redo</button>
       {url && <a href={url} download={`${code}.mp4`} className={`${pv ? "min-h-10" : "min-h-12"} content-center rounded-full border border-white/30 px-6`}>⬇ Download</a>}
     </>}

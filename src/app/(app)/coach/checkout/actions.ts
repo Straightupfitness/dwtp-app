@@ -91,13 +91,13 @@ export async function deleteLink(id: string) {
 
 const code4 = () => Array.from({ length: 4 }, () => "abcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random() * 31)]).join("");
 
-export async function savePersonalPage(id: string | null, v: { first_name: string; full_name: string; link_ids: string[] }) {
+export async function savePersonalPage(id: string | null, v: { first_name: string; full_name: string; link_ids: string[]; script: string }) {
   const db = await coachDb();
   const first = v.first_name.trim().slice(0, 40);
   const ids = [...new Set(v.link_ids.filter(Boolean))].slice(0, 3);
   if (!first) return { error: "Type her first name." };
   if (!ids.length) return { error: "Pick at least one offer." };
-  const row = { first_name: first, full_name: v.full_name.trim().slice(0, 80) || null, link_ids: ids };
+  const row = { first_name: first, full_name: v.full_name.trim().slice(0, 80) || null, link_ids: ids, script: v.script.trim().slice(0, 6000) || null };
   if (id) {
     const { error } = await db.from("checkout_pages").update(row).eq("id", id);
     if (error) return { error: error.message };
