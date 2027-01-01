@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
  *   - a list (ticks)      1. a numbered list      > a quote
  *   ![words](/f/01-the-blinking-method-logo.jpg)  a picture (from Admin → Page images)
  *   ---  a line           **bold**  *italic*  [words](https://link)
+ *   [button: Start now](#order)  a big button (#order jumps to the order form)
  * A blank line starts a new block. Everything is shown as text (no HTML), so nothing typed here can break the page.
  */
 export default function PageText({ text, light }: { text?: string | null; light?: boolean }) {
@@ -22,6 +23,8 @@ export default function PageText({ text, light }: { text?: string | null; light?
         const img = b.match(/^!\[([^\]]*)\]\(((?:https:\/\/|\/)[^\s)]+)\)$/);
         // eslint-disable-next-line @next/next/no-img-element
         if (img) return <img key={i} src={img[2]} alt={img[1]} className="mx-auto block h-auto w-full rounded-2xl" loading={i < 2 ? "eager" : "lazy"} />;
+        const btn = b.match(/^\[button:\s*([^\]]+)\]\(((?:https:\/\/|\/|#)[^\s)]+)\)$/i);
+        if (btn) return <p key={i} className="text-center"><a href={btn[2]} className={`inline-grid min-h-[56px] w-full max-w-md place-items-center rounded-[15px] px-5 text-[18px] font-bold ${light ? "bg-[#FF9406] text-white shadow-[0_4px_0_#d97706]" : "bg-accent text-black"}`}>{btn[1]}</a></p>;
         if (/^-{3,}$/.test(b)) return <hr key={i} className={`mx-auto w-3/4 border-t-2 ${c.rule}`} />;
         if (b.startsWith("# ")) return <h1 key={i} className={`${head} text-center text-[30px] leading-tight sm:text-[42px] ${c.h1}`}>{inline(b.slice(2), c.link)}</h1>;
         if (b.startsWith("## ")) return <h2 key={i} className={`${head} pt-2 text-[24px] leading-tight sm:text-[32px] ${c.h}`}>{inline(b.slice(3), c.link)}</h2>;
@@ -41,7 +44,7 @@ export default function PageText({ text, light }: { text?: string | null; light?
 /** **bold**, *italic* and [words](link) inside a line. */
 export function inline(s: string, linkClass = "text-accent"): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(((?:https:\/\/|\/|mailto:|sms:|tel:)[^\s)]+)\)/g;
+  const re = /\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(((?:https:\/\/|\/|#|mailto:|sms:|tel:)[^\s)]+)\)/g;
   let last = 0, m: RegExpExecArray | null, k = 0;
   while ((m = re.exec(s))) {
     if (m.index > last) out.push(s.slice(last, m.index));
