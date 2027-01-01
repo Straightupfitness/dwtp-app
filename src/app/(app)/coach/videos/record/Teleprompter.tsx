@@ -108,6 +108,21 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets, page
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const raf = useRef(0);
   const box = useRef<HTMLDivElement>(null);
+  // December 31 (Michael): scroll the script by hand (wheel, trackpad, touch) any time, even while recording. The
+  // reading spot keeps moving underneath; about a second after he stops scrolling, the script glides back to it.
+  const peek = useRef({ until: 0, touchY: 0 });
+  const nudge = (dy: number) => {
+    const el = box.current;
+    if (!el || !dy) return;
+    el.scrollTop = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, el.scrollTop + dy));
+    peek.current.until = performance.now() + 1100;
+  };
+  /** Put the script at the reading spot, unless he's looking around; coming back from a look is eased. */
+  const show = (el: HTMLDivElement, now: number, dt: number) => {
+    if (now < peek.current.until) return;
+    const d = pos.current - el.scrollTop;
+    el.scrollTop = Math.abs(d) < 3 ? pos.current : el.scrollTop + d * Math.min(1, dt * 7);
+  };
   const pos = useRef(0);
   const s = scripts[code];
   const label = pages ? (s?.medal ?? code) : code; // personal pages: "Hi John!" instead of the page code
@@ -197,6 +212,15 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets, page
     return () => { live = false; clearTimeout(silent); try { sr.current?.abort(); } catch { /* ignore */ } sr.current = null; };
   }, [mode, following, scriptWords]);
 
+  // Not recording (getting ready, paused review…): a look around still glides back to where he was.
+  useEffect(() => {
+    if (mode === "recording") return;
+    let last = performance.now(), id = 0;
+    const step = (now: number) => { if (box.current) show(box.current, now, (now - last) / 1000); last = now; id = requestAnimationFrame(step); };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  });
+
   // Scroll the script while recording: to the word he's on (voice), or at his set speaking speed.
   useEffect(() => {
     if (mode !== "recording") return;
@@ -209,14 +233,13 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets, page
         if (w) {
           const target = Math.max(0, w.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - el.clientHeight * 0.22);
           if (target > pos.current) pos.current += (target - pos.current) * Math.min(1, ((now - last) / 1000) * 5);
-          el.scrollTop = pos.current;
         }
       } else if (el && !paused) {
         const total = el.scrollHeight - el.clientHeight;
         const seconds = (words / wpm) * 60;
         pos.current = Math.min(total, pos.current + (total / Math.max(5, seconds)) * ((now - last) / 1000));
-        el.scrollTop = pos.current;
       }
+      if (el) show(el, now, (now - last) / 1000);
       last = now;
       raf.current = requestAnimationFrame(step);
     };
@@ -350,7 +373,10 @@ export default function Teleprompter({ scripts, uploaded, start, set, sets, page
     </span>
   );
   const scriptBox = (cls: string, pClass: string) => (
-    <div ref={box} className={`${cls} overflow-hidden`} style={{ maskImage: "linear-gradient(transparent, black 10%, black 82%, transparent)" }}>
+    <div ref={box} className={`${cls} overflow-hidden touch-none`} style={{ maskImage: "linear-gradient(transparent, black 10%, black 82%, transparent)" }}
+      onWheel={(e) => nudge(e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY)}
+      onTouchStart={(e) => { peek.current.touchY = e.touches[0].clientY; }}
+      onTouchMove={(e) => { const y = e.touches[0].clientY; nudge(peek.current.touchY - y); peek.current.touchY = y; }}>
       <p className={`${pClass} whitespace-pre-line font-semibold leading-[1.35]`} style={{ fontSize, transform: pv && mirror ? "scaleX(-1)" : undefined }}>
         {parts.map((x, k) => (k % 2 === 0 ? <span key={k} data-w={k / 2}>{x}</span> : x))}
       </p>
