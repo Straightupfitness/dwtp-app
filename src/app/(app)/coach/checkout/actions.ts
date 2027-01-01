@@ -86,3 +86,50 @@ export async function deleteLink(id: string) {
   refresh();
   return { ok: true };
 }
+
+/* ---------- Personal pages (December 31: "Hi John!", Michael's video, then her options) ---------- */
+
+const code4 = () => Array.from({ length: 4 }, () => "abcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random() * 31)]).join("");
+
+export async function savePersonalPage(id: string | null, v: { first_name: string; full_name: string; link_ids: string[] }) {
+  const db = await coachDb();
+  const first = v.first_name.trim().slice(0, 40);
+  const ids = [...new Set(v.link_ids.filter(Boolean))].slice(0, 3);
+  if (!first) return { error: "Type her first name." };
+  if (!ids.length) return { error: "Pick at least one offer." };
+  const row = { first_name: first, full_name: v.full_name.trim().slice(0, 80) || null, link_ids: ids };
+  if (id) {
+    const { error } = await db.from("checkout_pages").update(row).eq("id", id);
+    if (error) return { error: error.message };
+  } else {
+    let error = null;
+    for (let i = 0; i < 4; i++) { // a short random ending so nobody can guess someone else's page
+      ({ error } = await db.from("checkout_pages").insert({ ...row, slug: `${slugify(first) || "hi"}-${code4()}` }));
+      if (!error) break;
+    }
+    if (error) return { error: error.message };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** After the browser uploaded his video to program-videos/personal/…: save it on the page (and drop the old one). */
+export async function setPageVideo(id: string, path: string | null, portrait: boolean | null) {
+  const db = await coachDb();
+  if (path && !/^personal\/[a-z0-9-]+\.(mp4|mov|m4v)$/.test(path)) return { error: "Unexpected file name." };
+  const { data: old } = await db.from("checkout_pages").select("video_path").eq("id", id).maybeSingle();
+  const { error } = await db.from("checkout_pages").update({ video_path: path, video_portrait: portrait }).eq("id", id);
+  if (error) return { error: error.message };
+  if (old?.video_path && old.video_path !== path) await db.storage.from("program-videos").remove([old.video_path as string]);
+  refresh();
+  return { ok: true };
+}
+
+export async function deletePersonalPage(id: string) {
+  const db = await coachDb();
+  const { data: old } = await db.from("checkout_pages").select("video_path").eq("id", id).maybeSingle();
+  await db.from("checkout_pages").delete().eq("id", id);
+  if (old?.video_path) await db.storage.from("program-videos").remove([old.video_path as string]);
+  refresh();
+  return { ok: true };
+}

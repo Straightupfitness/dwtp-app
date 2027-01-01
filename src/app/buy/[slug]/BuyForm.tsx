@@ -28,8 +28,8 @@ async function post<T>(url: string, body: unknown): Promise<T> {
  * December 13 (Michael): one screen, like his SamCart pages. Her details on top, then every way to pay right
  * underneath: Stripe's form (card, Apple Pay, Google Pay, Affirm, Klarna, Afterpay...) and the PayPal button.
  */
-export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKey, paypalId }: {
-  slug: string; monthly: boolean; amountCents: number; payLabel: string; stripeKey: string | null; paypalId: string | null;
+export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKey, paypalId, emailNote = "Use the email you want for your DWTP app." }: {
+  slug: string; monthly: boolean; amountCents: number; payLabel: string; stripeKey: string | null; paypalId: string | null; emailNote?: string;
 }) {
   const [who, setWho] = useState<Who>({ first: "", last: "", email: "", phone: "" });
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
         </div>
         <label className="block text-[13px] text-dim">Email<input required type="email" autoComplete="email" inputMode="email" className={input} value={who.email} onChange={(e) => setWho({ ...who, email: e.target.value })} /></label>
         <label className="block text-[13px] text-dim">Mobile phone<input type="tel" autoComplete="tel" inputMode="tel" className={input} value={who.phone} onChange={(e) => setWho({ ...who, phone: e.target.value })} /></label>
-        <p className="text-[12px] text-[#6a6a6a]">Use the email you want for your DWTP app.</p>
+        <p className="text-[12px] text-[#6a6a6a]">{emailNote}</p>
       </form>
 
       <div className="space-y-3">

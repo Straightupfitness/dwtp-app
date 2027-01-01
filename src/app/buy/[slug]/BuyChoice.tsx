@@ -8,14 +8,16 @@ export type BuyOption = { slug: string; name: string; price: string; monthly: bo
  * December 31 (Michael): a page can offer two or three prices (e.g. $197 a month, or $1,000 for 6 months up front).
  * She picks one at the top; the details and payment form underneath are the same as on any checkout page.
  */
-export default function BuyChoice({ options, stripeKey, paypalId }: { options: BuyOption[]; stripeKey: string | null; paypalId: string | null }) {
+export default function BuyChoice({ options, stripeKey, paypalId, emailNote, heading = true }: {
+  options: BuyOption[]; stripeKey: string | null; paypalId: string | null; emailNote?: string; heading?: boolean;
+}) {
   const [pick, setPick] = useState(options[0].slug);
   const o = options.find((x) => x.slug === pick) ?? options[0];
   return (
     <>
       {options.length > 1 && (
         <div className="mt-4 space-y-3" role="radiogroup" aria-label="Choose an option">
-          <h1 className="font-[family-name:var(--font-display)] text-3xl uppercase leading-tight">Choose your option</h1>
+          {heading && <h1 className="font-[family-name:var(--font-display)] text-3xl uppercase leading-tight">Choose your option</h1>}
           {options.map((x) => {
             const on = x.slug === pick;
             return (
@@ -33,7 +35,7 @@ export default function BuyChoice({ options, stripeKey, paypalId }: { options: B
           })}
         </div>
       )}
-      <BuyForm slug={o.slug} monthly={o.monthly} amountCents={o.amountCents} payLabel={o.payLabel} stripeKey={stripeKey} paypalId={paypalId} />
+      <BuyForm emailNote={emailNote} slug={o.slug} monthly={o.monthly} amountCents={o.amountCents} payLabel={o.payLabel} stripeKey={stripeKey} paypalId={paypalId} />
     </>
   );
 }

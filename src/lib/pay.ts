@@ -17,6 +17,11 @@ export type CheckoutLink = {
   active: boolean; paypal_plan_id: string | null; created_at: string;
   stripe_product_id?: string | null; product_id?: string | null; note?: string | null; ends_on?: string | null;
 };
+/** December 31: a checkout page for one person (/hi/<slug>): "Hi <first name>!", his video, then her offers. */
+export type CheckoutPage = {
+  id: string; slug: string; first_name: string; full_name: string | null; link_ids: string[];
+  video_path: string | null; video_portrait: boolean | null; created_at: string;
+};
 export type CheckoutProduct = { id: string; name: string; weeks: number | null; position: number; created_at: string };
 
 /** Today's date and the minute of the day in Michael's time zone (Los Angeles). */
@@ -46,6 +51,16 @@ export const stripeTestMode = () => (process.env.STRIPE_SECRET_KEY ?? "").includ
 export async function linkBySlug(slug: string) {
   const { data } = await adminClient().from("checkout_links").select("*").eq("slug", slug).maybeSingle();
   return (data as CheckoutLink | null) ?? null;
+}
+export async function pageBySlug(slug: string) {
+  const { data } = await adminClient().from("checkout_pages").select("*").eq("slug", slug).maybeSingle();
+  return (data as CheckoutPage | null) ?? null;
+}
+export async function linksByIds(ids: string[]) {
+  if (!ids.length) return [];
+  const { data } = await adminClient().from("checkout_links").select("*").in("id", ids);
+  const byId = new Map(((data ?? []) as CheckoutLink[]).map((l) => [l.id, l]));
+  return ids.map((id) => byId.get(id)).filter((l): l is CheckoutLink => !!l);
 }
 export async function orderById(id: string) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
