@@ -63,6 +63,7 @@ export default async function PersonalPage({ params }: { params: Promise<{ slug:
       <h2 className="mt-10 font-[family-name:var(--font-display)] text-3xl uppercase leading-tight">Choose your option</h2>
       <BuyChoice
         heading={false}
+        big
         options={links.map((l) => ({
           slug: l.slug, name: label(l), price: priceLine(l), monthly: l.kind === "monthly", amountCents: l.amount_cents,
           payLabel: l.kind === "monthly" ? `Subscribe · ${dollars(l.amount_cents)} a month` : `Pay ${dollars(l.amount_cents)}`,

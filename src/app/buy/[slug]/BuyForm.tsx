@@ -28,9 +28,11 @@ async function post<T>(url: string, body: unknown): Promise<T> {
  * December 13 (Michael): one screen, like his SamCart pages. Her details on top, then every way to pay right
  * underneath: Stripe's form (card, Apple Pay, Google Pay, Affirm, Klarna, Afterpay...) and the PayPal button.
  */
-export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKey, paypalId, emailNote = "Use the email you want for your DWTP app." }: {
+export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKey, paypalId, emailNote = "Use the email you want for your DWTP app.", big = false }: {
   slug: string; monthly: boolean; amountCents: number; payLabel: string; stripeKey: string | null; paypalId: string | null; emailNote?: string;
+  big?: boolean; // December 31 (Michael, personal pages): "Enter your details" / "Add your payment info" in the big title style
 }) {
+  const head = big ? "font-[family-name:var(--font-display)] text-3xl uppercase leading-tight text-white" : "text-[13px] uppercase tracking-[0.15em] text-dim";
   const [who, setWho] = useState<Who>({ first: "", last: "", email: "", phone: "" });
   const [error, setError] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -47,9 +49,9 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
   };
 
   return (
-    <div className="mt-6 space-y-6">
+    <div className={big ? "mt-10 space-y-10" : "mt-6 space-y-6"}>
       <form ref={form} onSubmit={(e) => e.preventDefault()} className="space-y-3">
-        <h2 className="text-[13px] uppercase tracking-[0.15em] text-dim">Your details</h2>
+        <h2 className={head}>{big ? "Enter your details" : "Your details"}</h2>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-[13px] text-dim">First name<input required autoComplete="given-name" className={input} value={who.first} onChange={(e) => setWho({ ...who, first: e.target.value })} /></label>
           <label className="block text-[13px] text-dim">Last name<input autoComplete="family-name" className={input} value={who.last} onChange={(e) => setWho({ ...who, last: e.target.value })} /></label>
@@ -60,7 +62,7 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
       </form>
 
       <div className="space-y-3">
-        <h2 className="text-[13px] uppercase tracking-[0.15em] text-dim">Payment</h2>
+        <h2 className={head}>{big ? "Add your payment info" : "Payment"}</h2>
         {stripePromise ? (
           // key: a fresh payment form when she switches option (monthly and one-time payments work differently); her details stay
           <Elements key={slug} stripe={stripePromise} options={{ mode: monthly ? "subscription" : "payment", amount: amountCents, currency: "usd", appearance }}>

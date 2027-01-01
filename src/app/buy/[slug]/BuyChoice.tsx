@@ -8,8 +8,8 @@ export type BuyOption = { slug: string; name: string; price: string; monthly: bo
  * December 31 (Michael): a page can offer two or three prices (e.g. $197 a month, or $1,000 for 6 months up front).
  * She picks one at the top; the details and payment form underneath are the same as on any checkout page.
  */
-export default function BuyChoice({ options, stripeKey, paypalId, emailNote, heading = true }: {
-  options: BuyOption[]; stripeKey: string | null; paypalId: string | null; emailNote?: string; heading?: boolean;
+export default function BuyChoice({ options, stripeKey, paypalId, emailNote, heading = true, big = false }: {
+  options: BuyOption[]; stripeKey: string | null; paypalId: string | null; emailNote?: string; heading?: boolean; big?: boolean;
 }) {
   const [pick, setPick] = useState(options[0].slug);
   const o = options.find((x) => x.slug === pick) ?? options[0];
@@ -35,7 +35,7 @@ export default function BuyChoice({ options, stripeKey, paypalId, emailNote, hea
           })}
         </div>
       )}
-      <BuyForm emailNote={emailNote} slug={o.slug} monthly={o.monthly} amountCents={o.amountCents} payLabel={o.payLabel} stripeKey={stripeKey} paypalId={paypalId} />
+      <BuyForm big={big} emailNote={emailNote} slug={o.slug} monthly={o.monthly} amountCents={o.amountCents} payLabel={o.payLabel} stripeKey={stripeKey} paypalId={paypalId} />
     </>
   );
 }

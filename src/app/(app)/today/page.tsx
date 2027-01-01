@@ -15,6 +15,8 @@ import { needsBlueprint } from "@/lib/blueprint";
 import ItemCheck from "../circles/ItemCheck";
 import QuickStats from "./QuickStats";
 import WaterCard from "./WaterCard";
+import Renewed from "./Renewed";
+import { adminClient } from "@/lib/supabase/admin";
 import SleepCard from "./SleepCard";
 import BookCall from "@/components/BookCall";
 import { BadWeekActive, BadWeekOffer } from "./BadWeek";
@@ -62,6 +64,10 @@ export default async function TodayPage() {
   // November 17: her cycle tracker, when she turned it on.
   const [cyc, viewing] = await Promise.all([loadCycle(supabase, user!.id, today), viewAsInfo()]);
   const first = profile?.full_name?.split(" ")[0];
+  // December 31 (Michael): she already had the app and just paid to keep going: celebrate on her home screen.
+  const { data: renewal } = viewing ? { data: null } : await adminClient().from("checkout_orders").select("id")
+    .eq("client_id", user!.id).eq("status", "paid").eq("new_client", false)
+    .gte("paid_at", `${addDays(today, -3)}T00:00:00Z`).order("paid_at", { ascending: false }).limit(1).maybeSingle();
   const { data: cps } = await supabase.from("cp_totals").select("total, this_week").eq("client_id", user!.id).maybeSingle();
   const j = journey(state.programStart, today);
   const jw = j ? journeyWeek(j.day, j.startsIn) : 0;
@@ -69,6 +75,7 @@ export default async function TodayPage() {
   const pts = cps?.total ?? 0, wk = cps?.this_week ?? 0;
   const top = (
     <header className="space-y-2">
+      {renewal && <Renewed orderId={renewal.id as string} first={first ?? null} />}
       <div>
         <p className="text-[11px] uppercase tracking-[0.15em] text-accent">{date}</p>
         <h1 className={`${display} mt-0.5 text-[30px] font-semibold leading-tight`}>{greeting(tz)}{first ? ` ${first}` : ""}</h1>
