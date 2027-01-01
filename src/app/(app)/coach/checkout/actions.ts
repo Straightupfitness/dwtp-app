@@ -51,7 +51,16 @@ export async function saveOffer(_: unknown, form: FormData) {
   if (!name) return { error: "Give it a name." };
   if (ends_on && !/^\d{4}-\d{2}-\d{2}$/.test(ends_on)) return { error: "Pick a valid end date." };
   if (id) {
-    const { error } = await db.from("checkout_links").update({ name, product_id, note, ends_on }).eq("id", id);
+    // January 1, 2027: the order page and its add-ons (only sent once migration 0091 is in)
+    const extra: Record<string, unknown> = {};
+    if (form.get("has_page")) {
+      const keys = ["look", "top", "price_note", "bumps_intro", "button", "under", "bottom", "bump_title", "bump_text", "bump_image"] as const;
+      const page = Object.fromEntries(keys.map((k) => [k, String(form.get(`page_${k}`) ?? "").trim().slice(0, 20000)]).filter(([k, x]) => x && !(k === "look" && x === "dark")));
+      if (page.bump_image && !/^(https:\/\/|\/)\S+$/.test(page.bump_image)) return { error: "The add-on picture needs a link starting with https:// or /f/." };
+      extra.page = Object.keys(page).length ? page : null;
+      extra.bump_ids = [...new Set(form.getAll("bump_ids").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x) && x !== id))].slice(0, 5);
+    }
+    const { error } = await db.from("checkout_links").update({ name, product_id, note, ends_on, ...extra }).eq("id", id);
     if (error) return { error: error.message };
     refresh();
     return { ok: "saved" };

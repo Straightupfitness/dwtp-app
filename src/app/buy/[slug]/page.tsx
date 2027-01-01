@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
-import { dollars, linkBySlug, offerOpen, priceLine } from "@/lib/pay";
+import { dollars, linkBySlug, linksByIds, offerOpen, priceLine, type CheckoutLink } from "@/lib/pay";
 import BuyChoice from "./BuyChoice";
+import BuyForm, { type Bump } from "./BuyForm";
+import PageText from "./PageText";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,8 @@ export default async function BuyPage({ params, searchParams }: { params: Promis
     );
   }
   const test = (process.env.STRIPE_SECRET_KEY ?? "").includes("_test_") || (!!process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID && process.env.PAYPAL_LIVE !== "1");
+  const page = link.page ?? null;
+  if (page && others.length === 0) return <OrderPage link={link} test={test} />;
   return (
     <main className="mx-auto min-h-dvh max-w-lg px-4 pb-16 pt-8">
       {test && <p className="mb-4 rounded-lg bg-[#7c3aed] px-3 py-2 text-center text-[13px] text-white">Test mode: no real money is charged.</p>}
@@ -45,5 +49,47 @@ export default async function BuyPage({ params, searchParams }: { params: Promis
       />
       <p className="mt-10 text-center text-[12px] text-[#6a6a6a]">© {new Date().getFullYear()} Straight-Up Fitness, LLC · Payments are processed securely by Stripe and PayPal.</p>
     </main>
+  );
+}
+
+/**
+ * January 1, 2027 (Michael): an order page written in Admin → Offers (his Blinking Method order page, moved off Go
+ * High Level): his words on top, the order box with the add-ons he picked, then more words underneath. "cream" is
+ * the look of his Blinking Method sales page (cream, orange, Playfair Display).
+ */
+async function OrderPage({ link, test }: { link: CheckoutLink; test: boolean }) {
+  const page = link.page!;
+  const light = page.look === "cream";
+  const bumps: Bump[] = link.kind === "once"
+    ? (await linksByIds(link.bump_ids ?? [])).filter((b) => b.kind === "once" && offerOpen(b)).map((b) => ({
+      id: b.id, title: b.page?.bump_title || `Yes, add "${b.name}" to my order for ${dollars(b.amount_cents)}`,
+      text: b.page?.bump_text ?? "", image: b.page?.bump_image || null, cents: b.amount_cents,
+    }))
+    : [];
+  const wrap = light ? "bg-[#FAF8F3] text-[#1d1d1d] font-[family-name:var(--font-order-body)] text-[17px] sm:text-[19px]" : "";
+  const card = light ? "rounded-3xl border border-[#eadfca] bg-white p-4 shadow-[0_10px_30px_rgba(120,90,40,0.12)] sm:p-6" : "rounded-3xl border border-border p-4 sm:p-6";
+  return (
+    <div className={`min-h-dvh ${wrap}`} style={light ? { ["--font-order-head" as string]: "'Playfair Display', Georgia, serif", ["--font-order-body" as string]: "'Noto Serif Georgian', Georgia, serif" } : undefined}>
+      {/* eslint-disable-next-line @next/next/no-page-custom-font -- only his cream order pages use these fonts */}
+      {light && <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Noto+Serif+Georgian:wght@500;700&display=swap" precedence="default" />}
+      {light && <div className="h-3 bg-[#FFCC75]" />}
+      <main className="mx-auto max-w-[680px] px-4 pb-16 pt-6 sm:pt-10">
+        {test && <p className="mb-4 rounded-lg bg-[#7c3aed] px-3 py-2 text-center text-[13px] text-white">Test mode: no real money is charged.</p>}
+        <PageText text={page.top} light={light} />
+        <section id="order" className={`mt-8 ${card}`}>
+          <div className="text-center">
+            <p className={light ? "font-[family-name:var(--font-order-head)] text-[24px] font-bold leading-tight sm:text-[30px]" : "font-[family-name:var(--font-display)] text-3xl uppercase leading-tight"}>{link.name}</p>
+            <p className={`mt-1 text-[34px] font-bold ${light ? "text-[#1f9d55]" : "text-accent"}`}>{priceLine(link)}</p>
+            {page.price_note && <p className={`text-[14px] ${light ? "text-[#5b5b5b]" : "text-dim"}`}>{page.price_note}</p>}
+          </div>
+          <BuyForm light={light} slug={link.slug} monthly={link.kind === "monthly"} amountCents={link.amount_cents}
+            payLabel={link.kind === "monthly" ? `Subscribe · ${dollars(link.amount_cents)} a month` : `Pay ${dollars(link.amount_cents)}`}
+            stripeKey={process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null} paypalId={process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID?.trim() || null}
+            emailNote="Use the email you want for your app login." bumps={bumps} bumpsIntro={page.bumps_intro} button={page.button} under={page.under} />
+        </section>
+        {page.bottom && <div className="mt-10"><PageText text={page.bottom} light={light} /></div>}
+        <p className={`mt-12 text-center text-[12px] ${light ? "text-[#8a8275]" : "text-[#6a6a6a]"}`}>© {new Date().getFullYear()} Straight-Up Fitness, LLC · Payments are processed securely by Stripe and PayPal.</p>
+      </main>
+    </div>
   );
 }

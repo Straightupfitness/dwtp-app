@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminClient, safeError } from "@/lib/supabase/admin";
-import { linkBySlug, offerOpen, orderById, stripe, stripeIntent } from "@/lib/pay";
+import { linkBySlug, linksByIds, offerOpen, orderById, stripe, stripeIntent } from "@/lib/pay";
 import type Stripe from "stripe";
 
 /**
@@ -9,7 +9,7 @@ import type Stripe from "stripe";
  */
 export async function POST(req: Request) {
   try {
-    const b = (await req.json()) as { slug?: string; first?: string; last?: string; email?: string; phone?: string; order?: string; provider?: string };
+    const b = (await req.json()) as { slug?: string; first?: string; last?: string; email?: string; phone?: string; order?: string; provider?: string; bumps?: unknown };
     const link = await linkBySlug(String(b.slug ?? ""));
     if (!link || !offerOpen(link)) return NextResponse.json({ error: "This checkout isn't available." }, { status: 404 });
     const first = String(b.first ?? "").trim().slice(0, 60), last = String(b.last ?? "").trim().slice(0, 60);
@@ -17,12 +17,20 @@ export async function POST(req: Request) {
     if (!first) return NextResponse.json({ error: "Enter your first name." }, { status: 400 });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Enter a valid email." }, { status: 400 });
     const provider = b.provider === "paypal" ? "paypal" : "stripe";
+    // January 1: the add-ons she ticked, only ones this page offers (one-time and open). The total is worked out here.
+    const asked = new Set(Array.isArray(b.bumps) ? b.bumps.map(String) : []);
+    const bumps = link.kind === "once" && asked.size
+      ? (await linksByIds((link.bump_ids ?? []).filter((x) => asked.has(x)))).filter((x) => x.kind === "once" && offerOpen(x)) : [];
+    const bumpIds = bumps.map((x) => x.id);
+    const total = link.amount_cents + bumps.reduce((a, x) => a + x.amount_cents, 0);
+    const extra = bumpIds.length ? { bump_ids: bumpIds } : {};
+    const same = (o: { amount_cents: number; bump_ids?: string[] | null }) => o.amount_cents === total && (o.bump_ids ?? []).join() === bumpIds.join();
     const db = adminClient();
     const prev = b.order ? await orderById(b.order) : null;
 
     // Tapping Pay again after a declined card: reuse the same Stripe payment if nothing changed.
     if (provider === "stripe" && prev && prev.status === "started" && prev.link_id === link.id && prev.email === email
-      && prev.provider === "stripe" && prev.provider_ref) {
+      && prev.provider === "stripe" && prev.provider_ref && same(prev)) {
       try {
         const s = stripe();
         let secret: string | null = null;
@@ -43,9 +51,9 @@ export async function POST(req: Request) {
     let id: string;
     if (prev && prev.status === "started" && prev.link_id === link.id) {
       id = prev.id;
-      await db.from("checkout_orders").update({ first_name: first, last_name: last || null, email, phone, provider: null, provider_ref: null }).eq("id", id);
+      await db.from("checkout_orders").update({ first_name: first, last_name: last || null, email, phone, provider: null, provider_ref: null, amount_cents: total, ...(bumpIds.length || prev.bump_ids?.length ? { bump_ids: bumpIds } : {}) }).eq("id", id);
     } else {
-      const { data, error } = await db.from("checkout_orders").insert({ link_id: link.id, first_name: first, last_name: last || null, email, phone, amount_cents: link.amount_cents }).select("id").single();
+      const { data, error } = await db.from("checkout_orders").insert({ link_id: link.id, first_name: first, last_name: last || null, email, phone, amount_cents: total, ...extra }).select("id").single();
       if (error) throw error;
       id = data.id as string;
     }

@@ -1,12 +1,15 @@
 "use client";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import type { CheckoutLink, CheckoutOrder, CheckoutProduct } from "@/lib/pay";
+import type { CheckoutLink, CheckoutOrder, CheckoutProduct, OrderPage } from "@/lib/pay";
 import { dollars, priceLine } from "@/lib/price";
 import { deleteLink, deleteProduct, saveOffer, saveProduct, setActive } from "./actions";
 
 type Env = { stripe: boolean; stripeTest: boolean; webhook: boolean; paypal: boolean; paypalLive: boolean };
-type Draft = { id?: string; name: string; product_id: string; kind: "once" | "monthly"; amount: string; payments: string; note: string; ends_on: string; slug: string };
+type Draft = {
+  id?: string; name: string; product_id: string; kind: "once" | "monthly"; amount: string; payments: string; note: string; ends_on: string; slug: string;
+  page?: OrderPage; bump_ids?: string[]; hasPage?: boolean; // January 1, 2027: order page and add-ons (migration 0091)
+};
 
 const input = "min-h-11 w-full rounded-xl border border-border bg-[#141414] px-3 text-[15px] text-white outline-none focus:border-accent";
 const small = "rounded-lg border border-border px-2.5 py-1.5 text-[13px]";
@@ -48,6 +51,7 @@ export default function CheckoutAdmin({ products, links, orders, base, env, paid
   const edit = (l: CheckoutLink) => setDraft({
     id: l.id, name: l.name, product_id: l.product_id ?? "", kind: l.kind, amount: String(l.amount_cents / 100),
     payments: l.payments ? String(l.payments) : "", note: l.note ?? "", ends_on: l.ends_on ?? "", slug: l.slug,
+    page: l.page ?? {}, bump_ids: l.bump_ids ?? [], hasPage: "bump_ids" in l,
   });
   const closeDraft = () => setDraft(null);
 
@@ -70,7 +74,7 @@ export default function CheckoutAdmin({ products, links, orders, base, env, paid
 
       <div ref={editor} className="scroll-mt-20">
         {prod && <ProductForm key={prod.id ?? "new"} value={prod} onClose={() => setProd(null)} />}
-        {draft && <OfferForm key={draft.id ?? JSON.stringify(draft)} value={draft} products={products} base={base} onClose={closeDraft} />}
+        {draft && <OfferForm key={draft.id ?? JSON.stringify(draft)} value={draft} products={products} links={links} base={base} onClose={closeDraft} />}
       </div>
 
       {msg && <p className="text-[14px] text-[#ff6b6b]">{msg}</p>}
@@ -95,7 +99,7 @@ export default function CheckoutAdmin({ products, links, orders, base, env, paid
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{l.name}</p>
-                    <p className="text-[14px] text-dim">{priceLine(l)} · {mine.length} sale{mine.length === 1 ? "" : "s"}{mine.length ? ` · ${dollars(mine.reduce((a, o) => a + o.amount_cents, 0))}` : ""}</p>
+                    <p className="text-[14px] text-dim">{priceLine(l)}{l.page ? " · order page" : ""}{l.bump_ids?.length ? ` · ${l.bump_ids.length} add-on${l.bump_ids.length > 1 ? "s" : ""}` : ""} · {mine.length} sale{mine.length === 1 ? "" : "s"}{mine.length ? ` · ${dollars(mine.reduce((a, o) => a + o.amount_cents, 0))}` : ""}</p>
                     {(l.note || l.ends_on || !l.active) && (
                       <p className="text-[13px] text-[#cfcfcf]">
                         {[l.note, l.ends_on ? (ended ? `Ended ${dateNice(l.ends_on)}` : `Ends ${dateNice(l.ends_on)}`) : null, !l.active ? "Turned off" : null].filter(Boolean).join(" · ")}
@@ -124,7 +128,7 @@ export default function CheckoutAdmin({ products, links, orders, base, env, paid
           <div key={o.id} className="flex items-start gap-2 rounded-xl border border-border px-3 py-2 text-[14px]">
             <div className="min-w-0 flex-1">
               <p className="font-semibold">{o.client_id ? <Link href={`/coach/clients/${o.client_id}`} className="underline">{fullName(o)}</Link> : fullName(o)}{o.new_client && <span className="ml-2 rounded bg-accent px-1.5 text-[11px] font-semibold text-black">NEW</span>}</p>
-              <p className="truncate text-[13px] text-dim">{byLink.get(o.link_id ?? "")?.name ?? "Deleted offer"} · {METHOD[o.method ?? ""] ?? o.method ?? o.provider}</p>
+              <p className="truncate text-[13px] text-dim">{[byLink.get(o.link_id ?? "")?.name ?? "Deleted offer", ...(o.bump_ids ?? []).map((id) => `+ ${byLink.get(id)?.name ?? "add-on"}`)].join(" ")} · {METHOD[o.method ?? ""] ?? o.method ?? o.provider}</p>
               <p className="text-[12px] text-dim">{o.email}{o.phone ? ` · ${o.phone}` : ""}</p>
             </div>
             <div className="shrink-0 text-right">
@@ -172,7 +176,7 @@ function ProductForm({ value, onClose }: { value: { id: string | null; name: str
   );
 }
 
-function OfferForm({ value, products, base, onClose }: { value: Draft; products: CheckoutProduct[]; base: string; onClose: () => void }) {
+function OfferForm({ value, products, links, base, onClose }: { value: Draft; products: CheckoutProduct[]; links: CheckoutLink[]; base: string; onClose: () => void }) {
   const [v, setV] = useState(value);
   const [state, action, pending] = useActionState(saveOffer, null as { error?: string; ok?: string } | null);
   const existing = !!v.id;
@@ -214,11 +218,64 @@ function OfferForm({ value, products, base, onClose }: { value: Draft; products:
         <label className="block text-[13px] text-dim">Ends on (optional)<input name="ends_on" type="date" className={`${input} [color-scheme:dark]`} value={v.ends_on} onChange={set("ends_on")} /></label>
       </div>
       {existing && <p className="text-[12px] text-dim">Link: {base}{v.slug}</p>}
+      {existing && v.hasPage && <OrderPageFields v={v} setV={setV} links={links} />}
       {state?.error && <p className="text-[14px] text-[#ff6b6b]">{state.error}</p>}
       <div className="flex gap-2">
         <button disabled={pending} className="min-h-11 flex-1 rounded-xl bg-accent font-semibold text-black disabled:opacity-60">{pending ? "Saving…" : existing ? "Save" : "Make the offer"}</button>
         <button type="button" className="min-h-11 rounded-xl border border-border px-4" onClick={onClose}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+/**
+ * January 1, 2027 (Michael): the order page for an offer (his words, the look, the add-ons), and how this offer
+ * shows when it's an add-on on another page. Leave "Words above" empty for the plain checkout page.
+ */
+function OrderPageFields({ v, setV, links }: { v: Draft; setV: (d: Draft) => void; links: CheckoutLink[] }) {
+  const page = v.page ?? {};
+  const set = (k: keyof OrderPage) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setV({ ...v, page: { ...page, [k]: e.target.value } });
+  const area = `${input} min-h-[140px] py-2 leading-relaxed`;
+  const choices = links.filter((l) => l.id !== v.id && l.kind === "once" && l.active);
+  const picked = v.bump_ids ?? [];
+  return (
+    <details className="space-y-3 rounded-xl border border-border p-3" open={!!(page.top || picked.length || page.bump_title)}>
+      <summary className="cursor-pointer list-none font-semibold">Order page and add-ons <span className="text-dim">⌄</span></summary>
+      <input type="hidden" name="has_page" value="1" />
+      {(["look", "top", "price_note", "bumps_intro", "button", "under", "bottom", "bump_title", "bump_text", "bump_image"] as const).map((k) => (
+        <input key={k} type="hidden" name={`page_${k}`} value={page[k] ?? ""} />
+      ))}
+      {picked.map((id) => <input key={id} type="hidden" name="bump_ids" value={id} />)}
+      <p className="text-[12px] leading-relaxed text-dim"># Big headline · ## Heading · - list · 1. numbered · &gt; quote · --- line · ![picture](/f/01-the-blinking-method-logo.jpg) · **bold** · *italic* · [words](https://link). Blank line = new block. Leave &quot;Words above&quot; empty for the plain checkout.</p>
+      <label className="block text-[13px] text-dim">Look
+        <select className={input} value={page.look ?? "dark"} onChange={set("look")}>
+          <option value="dark">App (black and gold)</option>
+          <option value="cream">Cream and orange (Blinking Method pages)</option>
+        </select>
+      </label>
+      <label className="block text-[13px] text-dim">Words above the order box<textarea className={area} value={page.top ?? ""} onChange={set("top")} /></label>
+      <label className="block text-[13px] text-dim">Under the price<input className={input} value={page.price_note ?? ""} onChange={set("price_note")} placeholder="One-time payment. No subscription." /></label>
+      <div className="space-y-1.5">
+        <p className="text-[13px] text-dim">Add-ons on this page (ticked boxes, in this order)</p>
+        {!choices.length && <p className="text-[13px] text-dim">Make the add-ons as one-time offers first.</p>}
+        {choices.map((l) => {
+          const on = picked.includes(l.id);
+          return (
+            <label key={l.id} className="flex items-center gap-2 text-[14px]">
+              <input type="checkbox" checked={on} className="size-4 accent-[#f5a623]" onChange={() => setV({ ...v, bump_ids: on ? picked.filter((x) => x !== l.id) : [...picked, l.id] })} />
+              {on && <span className="text-accent">{picked.indexOf(l.id) + 1}.</span>} {l.name} · {dollars(l.amount_cents)}
+            </label>
+          );
+        })}
+      </div>
+      <label className="block text-[13px] text-dim">Words above the add-ons<input className={input} value={page.bumps_intro ?? ""} onChange={set("bumps_intro")} /></label>
+      <label className="block text-[13px] text-dim">Button ({"{price}"} = the total)<input className={input} value={page.button ?? ""} onChange={set("button")} placeholder="Pay {price}" /></label>
+      <label className="block text-[13px] text-dim">Under the button (one line each)<textarea className={`${input} min-h-[90px] py-2`} value={page.under ?? ""} onChange={set("under")} /></label>
+      <label className="block text-[13px] text-dim">Words below the order box<textarea className={area} value={page.bottom ?? ""} onChange={set("bottom")} /></label>
+      <p className="pt-2 text-[13px] font-semibold">When this offer is an add-on on another page</p>
+      <label className="block text-[13px] text-dim">Checkbox headline<input className={input} value={page.bump_title ?? ""} onChange={set("bump_title")} placeholder={`Yes, add "${v.name}" to my order for $${v.amount}`} /></label>
+      <label className="block text-[13px] text-dim">Description<textarea className={`${input} min-h-[90px] py-2`} value={page.bump_text ?? ""} onChange={set("bump_text")} /></label>
+      <label className="block text-[13px] text-dim">Picture (link from Page images)<input className={input} value={page.bump_image ?? ""} onChange={set("bump_image")} placeholder="/f/15-40-g-protein-breakfasts-logo.jpg" /></label>
+    </details>
   );
 }

@@ -2,10 +2,14 @@
 import { useMemo, useRef, useState } from "react";
 import { loadStripe, type Appearance } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
+import { dollars } from "@/lib/price";
+import { inline } from "./PageText";
 
 
 type Who = { first: string; last: string; email: string; phone: string };
 type Started = { order: string; clientSecret: string | null };
+/** January 1, 2027: an add-on (order bump) she can tick on the order page. */
+export type Bump = { id: string; title: string; text: string; image: string | null; cents: number };
 
 const input = "min-h-12 w-full rounded-xl border border-border bg-[#141414] px-3 text-[16px] text-white outline-none focus:border-accent"; // December 13: typed text bright white
 const appearance: Appearance = {
@@ -16,6 +20,16 @@ const appearance: Appearance = {
   },
   rules: { ".Input": { border: "1px solid #2a2a2a", color: "#ffffff" }, ".AccordionItem": { border: "1px solid #2a2a2a" } },
 };
+/** January 1 (Michael): the cream look of his Blinking Method pages. */
+const lightAppearance: Appearance = {
+  theme: "stripe",
+  variables: {
+    colorPrimary: "#FF9406", colorBackground: "#ffffff", colorText: "#1d1d1d", colorTextSecondary: "#5b5b5b",
+    colorDanger: "#E93D3D", borderRadius: "12px", fontFamily: "Inter, system-ui, sans-serif", fontSizeBase: "16px",
+  },
+  rules: { ".Input": { border: "1px solid #d9d3c7" }, ".AccordionItem": { border: "1px solid #d9d3c7" } },
+};
+const lightInput = "min-h-12 w-full rounded-xl border border-[#d9d3c7] bg-white px-3 text-[16px] text-[#1d1d1d] outline-none focus:border-[#FF9406]";
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -28,11 +42,21 @@ async function post<T>(url: string, body: unknown): Promise<T> {
  * December 13 (Michael): one screen, like his SamCart pages. Her details on top, then every way to pay right
  * underneath: Stripe's form (card, Apple Pay, Google Pay, Affirm, Klarna, Afterpay...) and the PayPal button.
  */
-export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKey, paypalId, emailNote = "Use the email you want for your DWTP app.", big = false }: {
+export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKey, paypalId, emailNote = "Use the email you want for your DWTP app.", big = false,
+  bumps = [], bumpsIntro, button, under, light = false }: {
   slug: string; monthly: boolean; amountCents: number; payLabel: string; stripeKey: string | null; paypalId: string | null; emailNote?: string;
   big?: boolean; // December 31 (Michael, personal pages): "Enter your details" / "Add your payment info" in the big title style
+  // January 1, 2027 (order pages): add-ons to tick, the words above them, the button ("... for {price}"), the words
+  // under the button, and the cream look.
+  bumps?: Bump[]; bumpsIntro?: string; button?: string; under?: string; light?: boolean;
 }) {
-  const head = big ? "font-[family-name:var(--font-display)] text-3xl uppercase leading-tight text-white" : "text-[13px] uppercase tracking-[0.15em] text-dim";
+  const head = light ? "text-[13px] font-semibold uppercase tracking-[0.15em] text-[#6b6257]"
+    : big ? "font-[family-name:var(--font-display)] text-3xl uppercase leading-tight text-white" : "text-[13px] uppercase tracking-[0.15em] text-dim";
+  const field = light ? lightInput : input;
+  const labelCls = light ? "block text-[13px] text-[#5b5b5b]" : "block text-[13px] text-dim";
+  const [picked, setPicked] = useState<string[]>([]);
+  const total = amountCents + bumps.filter((b) => picked.includes(b.id)).reduce((a, b) => a + b.cents, 0);
+  const label = button?.includes("{price}") ? button.replace("{price}", dollars(total)) : button || (bumps.length ? `Pay ${dollars(total)}` : payLabel);
   const [who, setWho] = useState<Who>({ first: "", last: "", email: "", phone: "" });
   const [error, setError] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -43,7 +67,7 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
   const start = async (provider: "stripe" | "paypal"): Promise<Started | null> => {
     setError(null);
     if (!form.current?.reportValidity()) return null;
-    const j = await post<Started>("/api/pay/start", { slug, order: order.current, provider, ...who });
+    const j = await post<Started>("/api/pay/start", { slug, order: order.current, provider, bumps: picked, ...who });
     order.current = j.order;
     return j;
   };
@@ -53,23 +77,51 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
       <form ref={form} onSubmit={(e) => e.preventDefault()} className="space-y-3">
         <h2 className={head}>{big ? "Enter your details" : "Your details"}</h2>
         <div className="grid grid-cols-2 gap-3">
-          <label className="block text-[13px] text-dim">First name<input required autoComplete="given-name" className={input} value={who.first} onChange={(e) => setWho({ ...who, first: e.target.value })} /></label>
-          <label className="block text-[13px] text-dim">Last name<input autoComplete="family-name" className={input} value={who.last} onChange={(e) => setWho({ ...who, last: e.target.value })} /></label>
+          <label className={labelCls}>First name<input required autoComplete="given-name" className={field} value={who.first} onChange={(e) => setWho({ ...who, first: e.target.value })} /></label>
+          <label className={labelCls}>Last name<input autoComplete="family-name" className={field} value={who.last} onChange={(e) => setWho({ ...who, last: e.target.value })} /></label>
         </div>
-        <label className="block text-[13px] text-dim">Email<input required type="email" autoComplete="email" inputMode="email" className={input} value={who.email} onChange={(e) => setWho({ ...who, email: e.target.value })} /></label>
-        <label className="block text-[13px] text-dim">Mobile phone<input type="tel" autoComplete="tel" inputMode="tel" className={input} value={who.phone} onChange={(e) => setWho({ ...who, phone: e.target.value })} /></label>
-        <p className="text-[12px] text-[#6a6a6a]">{emailNote}</p>
+        <label className={labelCls}>Email<input required type="email" autoComplete="email" inputMode="email" className={field} value={who.email} onChange={(e) => setWho({ ...who, email: e.target.value })} /></label>
+        <label className={labelCls}>Mobile phone<input type="tel" autoComplete="tel" inputMode="tel" className={field} value={who.phone} onChange={(e) => setWho({ ...who, phone: e.target.value })} /></label>
+        <p className={`text-[12px] ${light ? "text-[#7a7266]" : "text-[#6a6a6a]"}`}>{emailNote}</p>
       </form>
 
       <div className="space-y-3">
         <h2 className={head}>{big ? "Add your payment info" : "Payment"}</h2>
         {stripePromise ? (
           // key: a fresh payment form when she switches option (monthly and one-time payments work differently); her details stay
-          <Elements key={slug} stripe={stripePromise} options={{ mode: monthly ? "subscription" : "payment", amount: amountCents, currency: "usd", appearance }}>
-            <Pay who={who} payLabel={payLabel} paypal={!!paypalId} start={start} onError={setError} />
+          <Elements key={slug} stripe={stripePromise} options={{ mode: monthly ? "subscription" : "payment", amount: total, currency: "usd", appearance: light ? lightAppearance : appearance }}>
+            <Pay who={who} payLabel={label} paypal={!!paypalId} start={start} onError={setError} light={light}
+              extra={bumps.length > 0 && (
+                <div className="!mt-6 space-y-3">
+                  {bumpsIntro && <p className={`text-[14px] leading-relaxed ${light ? "text-[#4a4a4a]" : "text-dim"}`}>{inline(bumpsIntro, light ? "text-[#d9480f]" : "text-accent")}</p>}
+                  {bumps.map((b) => {
+                    const on = picked.includes(b.id);
+                    return (
+                      <label key={b.id} className={`block cursor-pointer rounded-2xl border-2 border-dashed p-3 transition ${light
+                        ? on ? "border-[#E93D3D] bg-[#FFF1D6]" : "border-[#E93D3D]/60 bg-[#FFF8E6]"
+                        : on ? "border-accent bg-[#2a1f0a]" : "border-accent/50 bg-[#1a1408]"}`}>
+                        <span className="flex items-start gap-3">
+                          <input type="checkbox" checked={on} onChange={() => setPicked(on ? picked.filter((x) => x !== b.id) : [...picked, b.id])}
+                            className={`mt-1 size-5 shrink-0 ${light ? "accent-[#E93D3D]" : "accent-[#f5a623]"}`} />
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-[16px] font-bold leading-snug ${light ? "text-[#E93D3D]" : "text-accent"}`}>{b.title}</span>
+                            {b.image && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={b.image} alt="" className="float-right mb-1 ml-3 mt-2 w-[38%] max-w-[160px] rounded-lg" loading="lazy" />
+                            )}
+                            <span className={`mt-1.5 block text-[14px] leading-relaxed ${light ? "text-[#2b2b2b]" : "text-[#d8d8d8]"}`}>{inline(b.text, light ? "text-[#d9480f]" : "text-accent")}</span>
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                  {picked.length > 0 && <p className={`text-right text-[15px] font-semibold ${light ? "text-[#1d1d1d]" : "text-white"}`}>Total today: {dollars(total)}</p>}
+                </div>
+              )}
+              under={under} />
           </Elements>
         ) : <p className="text-[14px] text-[#ff6b6b]">Payments aren&apos;t set up yet. Please contact Michael.</p>}
-        {error && <p className="text-[14px] text-[#ff6b6b]">{error}</p>}
+        {error && <p className={`text-[14px] ${light ? "text-[#c92a2a]" : "text-[#ff6b6b]"}`}>{error}</p>}
       </div>
     </div>
   );
@@ -79,8 +131,9 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
  * Every way to pay in one list: Stripe's choices (card, Apple Pay, Google Pay, Affirm, Klarna, Afterpay...) and,
  * right under them in the same style, PayPal. One Pay button underneath for all of them.
  */
-function Pay({ who, payLabel, paypal, start, onError }: {
+function Pay({ who, payLabel, paypal, start, onError, extra, under, light = false }: {
   who: Who; payLabel: string; paypal: boolean; start: (p: "stripe" | "paypal") => Promise<Started | null>; onError: (m: string | null) => void;
+  extra?: React.ReactNode; under?: string; light?: boolean; // January 1: add-ons above the button, words under it
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -135,22 +188,26 @@ function Pay({ who, payLabel, paypal, start, onError }: {
       />
       {paypal && (
         <button type="button" onClick={pickPaypal} aria-pressed={usePaypal}
-          className={`w-full rounded-[12px] border bg-[#141414] px-4 text-left transition ${usePaypal ? "border-accent" : "border-[#2a2a2a]"}`}>
+          className={`w-full rounded-[12px] border px-4 text-left transition ${light ? `bg-white ${usePaypal ? "border-[#FF9406]" : "border-[#d9d3c7]"}` : `bg-[#141414] ${usePaypal ? "border-accent" : "border-[#2a2a2a]"}`}`}>
           <span className="flex min-h-[52px] items-center gap-3">
-            <span className={`grid size-[18px] shrink-0 place-items-center rounded-full border-2 ${usePaypal ? "border-accent" : "border-[#6a6a6a]"}`}>
-              {usePaypal && <span className="size-2 rounded-full bg-accent" />}
+            <span className={`grid size-[18px] shrink-0 place-items-center rounded-full border-2 ${usePaypal ? (light ? "border-[#FF9406]" : "border-accent") : "border-[#6a6a6a]"}`}>
+              {usePaypal && <span className={`size-2 rounded-full ${light ? "bg-[#FF9406]" : "bg-accent"}`} />}
             </span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="https://www.paypalobjects.com/paypal-ui/logos/svg/paypal-mark-color.svg" alt="" width={20} height={20} className="size-5 rounded-[4px] bg-white p-[2px]" />
-            <span className={`text-[15px] font-medium ${usePaypal ? "text-accent" : "text-[#c8c8c8]"}`}>PayPal</span>
-            <span className="ml-auto text-[13px] text-[#a8a8a8]">Pay now or Pay Later</span>
+            <span className={`text-[15px] font-medium ${usePaypal ? (light ? "text-[#d9480f]" : "text-accent") : light ? "text-[#1d1d1d]" : "text-[#c8c8c8]"}`}>PayPal</span>
+            <span className={`ml-auto text-[13px] ${light ? "text-[#6b6257]" : "text-[#a8a8a8]"}`}>Pay now or Pay Later</span>
           </span>
-          {usePaypal && <span className="block pb-4 text-[14px] leading-relaxed text-[#a8a8a8]">You&apos;ll go to PayPal to finish. You can pay in full or choose Pay Later there.</span>}
+          {usePaypal && <span className={`block pb-4 text-[14px] leading-relaxed ${light ? "text-[#5b5b5b]" : "text-[#a8a8a8]"}`}>You&apos;ll go to PayPal to finish. You can pay in full or choose Pay Later there.</span>}
         </button>
       )}
-      <button type="button" onClick={pay} disabled={busy || (!usePaypal && !stripe)} className="!mt-5 min-h-[54px] w-full rounded-[14px] bg-accent text-[17px] font-semibold text-black disabled:opacity-60">
+      {extra}
+      <button type="button" onClick={pay} disabled={busy || (!usePaypal && !stripe)} className={`!mt-5 min-h-[54px] w-full rounded-[14px] px-3 text-[17px] font-semibold disabled:opacity-60 ${light ? "bg-[#FF9406] text-[18px] font-bold text-white shadow-[0_4px_0_#d97706]" : "bg-accent text-black"}`}>
         {busy ? "Processing…" : usePaypal ? "Continue to PayPal" : payLabel}
       </button>
+      {under && <div className={`space-y-2 text-center text-[13px] leading-relaxed ${light ? "text-[#4a4a4a]" : "text-dim"}`}>
+        {under.split(/\n+/).map((l, i) => <p key={i}>{inline(l, light ? "text-[#d9480f]" : "text-accent")}</p>)}
+      </div>}
     </div>
   );
 }

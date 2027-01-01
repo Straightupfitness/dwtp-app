@@ -16,6 +16,16 @@ export type CheckoutLink = {
   id: string; slug: string; name: string; kind: "once" | "monthly"; amount_cents: number; payments: number | null;
   active: boolean; paypal_plan_id: string | null; created_at: string;
   stripe_product_id?: string | null; product_id?: string | null; note?: string | null; ends_on?: string | null;
+  page?: OrderPage | null; bump_ids?: string[] | null; // January 1, 2027 (migration 0091)
+};
+/**
+ * January 1, 2027 (Michael): the words and look of an offer's order page (/buy/<slug>), written in Admin → Offers.
+ * Text uses a little formatting (see PageText): "# Headline", "- list", "> quote", "![picture](/f/name.jpg)", **bold**.
+ * The bump_* fields are what shows next to the checkbox when this offer is an add-on on another offer's page.
+ */
+export type OrderPage = {
+  look?: "dark" | "cream"; top?: string; price_note?: string; button?: string; under?: string; bumps_intro?: string; bottom?: string;
+  bump_title?: string; bump_text?: string; bump_image?: string;
 };
 /** December 31: a checkout page for one person (/hi/<slug>): "Hi <first name>!", his video, then her offers. */
 export type CheckoutPage = {
@@ -36,7 +46,7 @@ const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:0
 export const offerOpen = (l: Pick<CheckoutLink, "active" | "ends_on">) => l.active && (!l.ends_on || l.ends_on >= laNow().date);
 export type CheckoutOrder = {
   id: string; link_id: string | null; first_name: string | null; last_name: string | null; email: string; phone: string | null;
-  amount_cents: number; status: "started" | "paid" | "refunded"; provider: "stripe" | "paypal" | null; provider_ref: string | null;
+  amount_cents: number; bump_ids?: string[] | null; status: "started" | "paid" | "refunded"; provider: "stripe" | "paypal" | null; provider_ref: string | null;
   method: string | null; client_id: string | null; new_client: boolean; signed_in: boolean; paid_at: string | null; created_at: string;
 };
 
@@ -84,7 +94,8 @@ export async function stripeIntent(link: CheckoutLink, order: CheckoutOrder) {
   const customer = await s.customers.create({ email: order.email, name: name || undefined, phone: order.phone || undefined, metadata: meta });
   if (link.kind === "once") {
     const pi = await s.paymentIntents.create({
-      amount: link.amount_cents, currency: "usd", customer: customer.id, description: link.name, receipt_email: order.email,
+      // January 1: with add-ons the order's amount is the total
+      amount: order.amount_cents, currency: "usd", customer: customer.id, description: await orderLabel(link, order), receipt_email: order.email,
       automatic_payment_methods: { enabled: true }, metadata: meta,
     });
     await db.from("checkout_orders").update({ provider: "stripe", provider_ref: pi.id }).eq("id", order.id);
@@ -178,7 +189,7 @@ export async function paypalStart(link: CheckoutLink, order: CheckoutOrder) {
   }
   const o = await paypal<{ id: string } & Links>("/v2/checkout/orders", { method: "POST", body: {
     intent: "CAPTURE",
-    purchase_units: [{ custom_id: order.id, description: link.name.slice(0, 127), amount: { currency_code: "USD", value: (link.amount_cents / 100).toFixed(2) } }],
+    purchase_units: [{ custom_id: order.id, description: (await orderLabel(link, order)).slice(0, 127), amount: { currency_code: "USD", value: (order.amount_cents / 100).toFixed(2) } }],
     payment_source: { paypal: {
       email_address: order.email,
       experience_context: { shipping_preference: "NO_SHIPPING", user_action: "PAY_NOW", brand_name: "Straight-Up Fitness", return_url: back, cancel_url: cancel },
@@ -225,6 +236,15 @@ export async function confirmPaypal(order: CheckoutOrder, ref: { orderId?: strin
 
 /* ---------------- After payment ---------------- */
 
+/** The add-on offers she ticked (January 1). */
+export async function orderBumps(order: Pick<CheckoutOrder, "bump_ids">) {
+  return order.bump_ids?.length ? linksByIds(order.bump_ids) : [];
+}
+/** "The Blinking Method + 40 g Protein Breakfasts + The No-Nap Nap" (her receipt and Michael's sale notice). */
+async function orderLabel(link: CheckoutLink, order: CheckoutOrder) {
+  return [link.name, ...(await orderBumps(order)).map((b) => b.name)].join(" + ");
+}
+
 /**
  * Paid: mark the order (once, even if Stripe's notice and her browser arrive together), find her account by email
  * or make one, and tell Michael.
@@ -260,13 +280,21 @@ async function markPaid(order: CheckoutOrder, extra: { method: string | null; ph
     }
   }
   await db.from("checkout_orders").update({ client_id: clientId, new_client: isNew }).eq("id", o.id);
-  if (lto && clientId) {   // her Day 0 starts now (buying it again later keeps her first start)
-    const { error: aErr } = await db.from("lto_access").upsert({ user_id: clientId, product_id: lto, order_id: o.id }, { onConflict: "user_id,product_id", ignoreDuplicates: true });
+  // January 1: the add-ons she ticked, and (with the Blinking Method) its free bonus, the 7 Mornings Map.
+  const bumps = await orderBumps(o);
+  const grant = [lto, ...bumps.map((b) => (b as { lto_product_id?: string | null }).lto_product_id ?? null)].filter((x): x is string => !!x);
+  if (lto) {
+    const { data: front } = await db.from("lto_products").select("role").eq("id", lto).maybeSingle();
+    if (front?.role === "front") grant.push(...((await db.from("lto_products").select("id").eq("role", "bonus")).data ?? []).map((p) => p.id as string));
+  }
+  if (clientId && grant.length) {   // her Day 0 starts now (buying it again later keeps her first start)
+    const rows = [...new Set(grant)].map((product_id) => ({ user_id: clientId, product_id, order_id: o.id }));
+    const { error: aErr } = await db.from("lto_access").upsert(rows, { onConflict: "user_id,product_id", ignoreDuplicates: true });
     if (aErr) console.error("checkout: challenge access failed", safeError(aErr));
   }
 
-  if (link) await recordSale({ ...o, client_id: clientId }, link as CheckoutLink, name).catch((e) => console.error("checkout: KPI/calendar record failed", safeError(e)));
-  const what = link ? `${link.name} (${priceLine(link as CheckoutLink)})` : dollars(o.amount_cents);
+  if (link) await recordSale({ ...o, client_id: clientId }, link as CheckoutLink, name, bumps).catch((e) => console.error("checkout: KPI/calendar record failed", safeError(e)));
+  const what = link ? `${[link.name, ...bumps.map((b) => b.name)].join(" + ")} (${bumps.length ? dollars(o.amount_cents) : priceLine(link as CheckoutLink)})` : dollars(o.amount_cents);
   await notify(await coachIds(), {
     title: `💳 New sale: ${dollars(o.amount_cents)}`,
     body: `${name} bought ${what}${isNew ? ". Her app account is ready." : "."}`,
@@ -282,7 +310,7 @@ async function markPaid(order: CheckoutOrder, extra: { method: string | null; ph
  * - Anything else (e.g. a month of private training): a one-time payment.
  * - Calendar (Plan → Schedule): "💳 Sale" at the time it happened.
  */
-async function recordSale(o: CheckoutOrder, link: CheckoutLink, name: string) {
+async function recordSale(o: CheckoutOrder, link: CheckoutLink, name: string, bumps: CheckoutLink[] = []) {
   const db = adminClient();
   const now = laNow();
   const { data: product } = link.product_id ? await db.from("checkout_products").select("*").eq("id", link.product_id).maybeSingle() : { data: null };
@@ -306,9 +334,11 @@ async function recordSale(o: CheckoutOrder, link: CheckoutLink, name: string) {
   } else {
     await db.from("kpi_payments").insert({ name, client_id: kc?.id ?? null, amount: link.amount_cents / 100, paid_on: now.date, notes: link.name });
   }
+  // January 1: each add-on she ticked is its own one-time payment in KPIs.
+  if (bumps.length) await db.from("kpi_payments").insert(bumps.map((b) => ({ name, client_id: kc?.id ?? null, amount: b.amount_cents / 100, paid_on: now.date, notes: `${b.name} (add-on)` })));
 
   await db.from("kpi_events").insert({
-    title: `💳 Sale: ${name} · ${priceLine(link)}`, kind: "once", on_date: now.date, start_min: Math.min(now.min, 1439 - 15), minutes: 15,
+    title: `💳 Sale: ${name} · ${bumps.length ? `${dollars(o.amount_cents)} (with ${bumps.length} add-on${bumps.length > 1 ? "s" : ""})` : priceLine(link)}`, kind: "once", on_date: now.date, start_min: Math.min(now.min, 1439 - 15), minutes: 15,
     icon: "💳", note: link.name,
   });
 }
