@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { dollars, linksByIds, offerOpen, pageBySlug, priceLine } from "@/lib/pay";
+import { dollars, linksByIds, offerOpen, pageBySlug, priceLine, type CheckoutLink } from "@/lib/pay";
+import { adminClient } from "@/lib/supabase/admin";
 import { videoPublicUrl } from "@/lib/videos";
 import BuyChoice from "../../buy/[slug]/BuyChoice";
 
@@ -26,6 +27,19 @@ export default async function PersonalPage({ params }: { params: Promise<{ slug:
     );
   }
   const test = (process.env.STRIPE_SECRET_KEY ?? "").includes("_test_");
+  // December 31 (Michael): on these pages a monthly offer is just "Monthly", and paying in full says what it saves
+  // against paying monthly for the same length ("Save $185 when paying in full").
+  const productIds = [...new Set(links.map((l) => l.product_id).filter((x): x is string => !!x))];
+  const { data: products } = productIds.length ? await adminClient().from("checkout_products").select("id, weeks").in("id", productIds) : { data: [] };
+  const weeksOf = new Map((products ?? []).map((p) => [p.id as string, p.weeks as number | null]));
+  const monthly = links.find((l) => l.kind === "monthly");
+  const label = (l: CheckoutLink) => {
+    if (l.kind === "monthly") return "Monthly";
+    const weeks = l.product_id ? weeksOf.get(l.product_id) : null;
+    const months = weeks ? Math.round(weeks / (52 / 12)) : 0;
+    const save = monthly && months ? monthly.amount_cents * months - l.amount_cents : 0;
+    return save > 0 ? `Save ${dollars(save)} when paying in full` : l.name;
+  };
   return (
     <main className="mx-auto min-h-dvh max-w-lg px-4 pb-16 pt-8">
       {test && <p className="mb-4 rounded-lg bg-[#7c3aed] px-3 py-2 text-center text-[13px] text-white">Test mode: no real money is charged.</p>}
@@ -50,7 +64,7 @@ export default async function PersonalPage({ params }: { params: Promise<{ slug:
       <BuyChoice
         heading={false}
         options={links.map((l) => ({
-          slug: l.slug, name: l.name, price: priceLine(l), monthly: l.kind === "monthly", amountCents: l.amount_cents,
+          slug: l.slug, name: label(l), price: priceLine(l), monthly: l.kind === "monthly", amountCents: l.amount_cents,
           payLabel: l.kind === "monthly" ? `Subscribe · ${dollars(l.amount_cents)} a month` : `Pay ${dollars(l.amount_cents)}`,
         }))}
         emailNote="Use the email you use for the app."
