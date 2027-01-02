@@ -43,12 +43,13 @@ async function post<T>(url: string, body: unknown): Promise<T> {
  * underneath: Stripe's form (card, Apple Pay, Google Pay, Affirm, Klarna, Afterpay...) and the PayPal button.
  */
 export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKey, paypalId, emailNote = "Use the email you want for your DWTP app.", big = false,
-  bumps = [], bumpsIntro, button, under, light = false }: {
+  bumps = [], bumpsIntro, button, under, light = false, sp = null }: {
   slug: string; monthly: boolean; amountCents: number; payLabel: string; stripeKey: string | null; paypalId: string | null; emailNote?: string;
   big?: boolean; // December 31 (Michael, personal pages): "Enter your details" / "Add your payment info" in the big title style
   // January 1, 2027 (order pages): add-ons to tick, the words above them, the button ("... for {price}"), the words
   // under the button, and the cream look.
   bumps?: Bump[]; bumpsIntro?: string; button?: string; under?: string; light?: boolean;
+  sp?: string | null; // the sales page version she came from ("blinking-method.A")
 }) {
   const head = light ? "text-[13px] font-semibold uppercase tracking-[0.15em] text-[#6b6257]"
     : big ? "font-[family-name:var(--font-display)] text-3xl uppercase leading-tight text-white" : "text-[13px] uppercase tracking-[0.15em] text-dim";
@@ -67,7 +68,7 @@ export default function BuyForm({ slug, monthly, amountCents, payLabel, stripeKe
   const start = async (provider: "stripe" | "paypal"): Promise<Started | null> => {
     setError(null);
     if (!form.current?.reportValidity()) return null;
-    const j = await post<Started>("/api/pay/start", { slug, order: order.current, provider, bumps: picked, ...who });
+    const j = await post<Started>("/api/pay/start", { slug, order: order.current, provider, bumps: picked, sp, ...who });
     order.current = j.order;
     return j;
   };

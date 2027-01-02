@@ -14,6 +14,15 @@ const since = (d: string) => new Date(d).toLocaleDateString("en-US", { month: "s
  * Each page name is a link (/p/<name>). Two or more versions of the same name split the visitors by their share,
  * and each visitor keeps seeing the same version. Visits and button clicks are counted per version.
  */
+/** January 1, 2027: dollars from cents ("$54", "$0.27"). */
+const money = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents && cents < 10000 && cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+/** The live version earning the most per visitor (once each has 30+ visits), to mark it. */
+const best = (vs: Row[]) => {
+  const live = vs.filter((v) => v.active && v.views >= 30);
+  if (live.length < 2) return null;
+  return live.reduce((a, b) => (b.revenue / b.views > a.revenue / a.views ? b : a)).id;
+};
+
 export default function SalesPages({ rows, base }: { rows: Row[]; base: string }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -50,8 +59,8 @@ export default function SalesPages({ rows, base }: { rows: Row[]; base: string }
               </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-[13px]">
-                <thead className="text-left text-dim"><tr><th className="py-1 pr-2">Version</th><th className="pr-2">Share</th><th className="pr-2">Visits</th><th className="pr-2">Clicks</th><th className="pr-2">Click rate</th><th /></tr></thead>
+              <table className="w-full min-w-[620px] text-[13px]">
+                <thead className="text-left text-dim"><tr><th className="py-1 pr-2">Version</th><th className="pr-2">Share</th><th className="pr-2">Visits</th><th className="pr-2">Clicks</th><th className="pr-2">Click rate</th><th className="pr-2">Sales</th><th className="pr-2">Revenue</th><th className="pr-2">Per visitor</th><th /></tr></thead>
                 <tbody>
                   {g.versions.map((v) => (
                     <tr key={v.id} className={`border-t border-border ${v.active ? "" : "opacity-50"}`}>
@@ -59,7 +68,10 @@ export default function SalesPages({ rows, base }: { rows: Row[]; base: string }
                       <td className="pr-2">{v.active ? `${v.weight}%` : "off"}</td>
                       <td className="pr-2">{v.views}</td>
                       <td className="pr-2">{v.clicks}</td>
-                      <td className="pr-2">{pct(v.clicks, v.views)} <span className="text-dim">since {since(v.counted_since)}</span></td>
+                      <td className="pr-2">{pct(v.clicks, v.views)}</td>
+                      <td className="pr-2">{v.sales} <span className="text-dim">({pct(v.sales, v.views)})</span></td>
+                      <td className="pr-2 whitespace-nowrap">{money(v.revenue)}</td>
+                      <td className="pr-2 whitespace-nowrap"><b className={best(g.versions) === v.id ? "text-accent" : ""}>{v.views ? money(v.revenue / v.views) : "–"}</b></td>
                       <td className="whitespace-nowrap text-right">
                         <a className={small} href={`${base}${g.slug}?v=${v.variant}`} target="_blank" rel="noreferrer">Open</a>{" "}
                         <button type="button" className={small} onClick={() => setDraft({ id: v.id, slug: v.slug, variant: v.variant, label: v.label ?? "", title: v.title ?? "", html: null, weight: v.weight, active: v.active })}>Edit</button>
@@ -69,6 +81,7 @@ export default function SalesPages({ rows, base }: { rows: Row[]; base: string }
                 </tbody>
               </table>
             </div>
+            <p className="text-[12px] leading-relaxed text-dim">Counting since {since(g.versions[0]?.counted_since ?? "")}. Sales and revenue are paid orders that came from that version (add-ons included). <b className="text-text">Per visitor</b> is revenue ÷ visits: the fairest way to pick a winner. Give each version at least a few hundred visits before you decide.</p>
           </div>
         );
       })}
@@ -101,7 +114,7 @@ export default function SalesPages({ rows, base }: { rows: Row[]; base: string }
             <button type="button" onClick={save} disabled={busy} className="min-h-11 rounded-xl bg-accent px-5 text-sm font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
             <button type="button" onClick={() => { setDraft(null); setMsg(null); }} className="min-h-11 rounded-xl border border-border px-5 text-sm">Cancel</button>
             {draft.id && <>
-              <button type="button" className={small} disabled={busy} onClick={() => confirm("Start counting visits and clicks from zero for this version?") && start(async () => { await resetCounts(draft.id!); setDraft(null); router.refresh(); })}>Reset counts</button>
+              <button type="button" className={small} disabled={busy} onClick={() => confirm("Start counting visits, clicks and sales from zero for this version?") && start(async () => { await resetCounts(draft.id!); setDraft(null); router.refresh(); })}>Reset counts</button>
               <button type="button" className={`${small} text-dim`} disabled={busy} onClick={() => confirm(`Delete version ${draft.variant}? Its page and counts are gone for good.`) && start(async () => { await deleteVersion(draft.id!); setDraft(null); router.refresh(); })}>Delete version</button>
             </>}
           </div>

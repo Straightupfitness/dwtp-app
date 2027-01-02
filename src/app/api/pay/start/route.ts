@@ -9,7 +9,7 @@ import type Stripe from "stripe";
  */
 export async function POST(req: Request) {
   try {
-    const b = (await req.json()) as { slug?: string; first?: string; last?: string; email?: string; phone?: string; order?: string; provider?: string; bumps?: unknown };
+    const b = (await req.json()) as { slug?: string; first?: string; last?: string; email?: string; phone?: string; order?: string; provider?: string; bumps?: unknown; sp?: string };
     const link = await linkBySlug(String(b.slug ?? ""));
     if (!link || !offerOpen(link)) return NextResponse.json({ error: "This checkout isn't available." }, { status: 404 });
     const first = String(b.first ?? "").trim().slice(0, 60), last = String(b.last ?? "").trim().slice(0, 60);
@@ -23,7 +23,9 @@ export async function POST(req: Request) {
       ? (await linksByIds((link.bump_ids ?? []).filter((x) => asked.has(x)))).filter((x) => x.kind === "once" && offerOpen(x)) : [];
     const bumpIds = bumps.map((x) => x.id);
     const total = link.amount_cents + bumps.reduce((a, x) => a + x.amount_cents, 0);
-    const extra = bumpIds.length ? { bump_ids: bumpIds } : {};
+    // January 1: the sales page version she came from (migration 0092; left out if that isn't run yet)
+    const sp = /^[a-z0-9-]{1,60}\.[A-Z]$/.test(String(b.sp ?? "")) ? String(b.sp) : null;
+    const extra: Record<string, unknown> = { ...(bumpIds.length ? { bump_ids: bumpIds } : {}), ...(sp ? { sp } : {}) };
     const same = (o: { amount_cents: number; bump_ids?: string[] | null }) => o.amount_cents === total && (o.bump_ids ?? []).join() === bumpIds.join();
     const db = adminClient();
     const prev = b.order ? await orderById(b.order) : null;
@@ -51,11 +53,15 @@ export async function POST(req: Request) {
     let id: string;
     if (prev && prev.status === "started" && prev.link_id === link.id) {
       id = prev.id;
-      await db.from("checkout_orders").update({ first_name: first, last_name: last || null, email, phone, provider: null, provider_ref: null, amount_cents: total, ...(bumpIds.length || prev.bump_ids?.length ? { bump_ids: bumpIds } : {}) }).eq("id", id);
+      const row = { first_name: first, last_name: last || null, email, phone, provider: null, provider_ref: null, amount_cents: total, ...(bumpIds.length || prev.bump_ids?.length ? { bump_ids: bumpIds } : {}) };
+      const { error: uErr } = await db.from("checkout_orders").update({ ...row, ...(sp ? { sp } : {}) }).eq("id", id);
+      if (uErr && sp) await db.from("checkout_orders").update(row).eq("id", id);
     } else {
-      const { data, error } = await db.from("checkout_orders").insert({ link_id: link.id, first_name: first, last_name: last || null, email, phone, amount_cents: total, ...extra }).select("id").single();
+      const base = { link_id: link.id, first_name: first, last_name: last || null, email, phone, amount_cents: total };
+      let { data, error } = await db.from("checkout_orders").insert({ ...base, ...extra }).select("id").single();
+      if (error && sp) ({ data, error } = await db.from("checkout_orders").insert({ ...base, ...(bumpIds.length ? { bump_ids: bumpIds } : {}) }).select("id").single());
       if (error) throw error;
-      id = data.id as string;
+      id = data!.id as string;
     }
     const order = (await orderById(id))!;
     const clientSecret = provider === "stripe" ? await stripeIntent(link, order) : null;

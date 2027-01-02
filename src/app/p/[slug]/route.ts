@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookieName, countHit, pageDocument, pageVersions, pickVersion, SLUG_RE } from "@/lib/sales-pages";
+import { siteFor } from "@/lib/site-domains";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       ...(req.nextUrl.hostname.startsWith("app.") ? { "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation" } : {}),
     },
   });
-  if (!preview) res.cookies.set(cookieName(slug), page.variant, { maxAge: 60 * 60 * 24 * 90, path: `/p/${slug}`, sameSite: "lax", secure: true });
+  // On its own domain the page is at "/", so the version cookie covers the whole site there.
+  const own = siteFor(req.headers.get("host")) === slug;
+  if (!preview) res.cookies.set(cookieName(slug), page.variant, { maxAge: 60 * 60 * 24 * 90, path: own ? "/" : `/p/${slug}`, sameSite: "lax", secure: true });
   return res;
 }

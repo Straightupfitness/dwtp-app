@@ -1,6 +1,7 @@
 import { supabaseKey, supabaseUrl } from "@/lib/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { siteFor } from "@/lib/site-domains";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/welcome", "/buy", "/hi/", "/api/pay", "/u/", "/api/unsub", "/api/webhooks", "/api/cron", "/api/health/sync", "/sw.js", "/manifest.webmanifest", "/brand", "/sounds", "/f/", "/p/"];
 
@@ -40,6 +41,18 @@ async function logAuth(row: Record<string, unknown>) {
 }
 
 export async function proxy(request: NextRequest) {
+  // January 1, 2027 (Michael): theblinkingmethod.com shows his Blinking Method sales page (with its A/B split) at its
+  // home page. Old Go High Level addresses on it (/tbm-landing-page…) go to the home page, keeping ?utm/fbclid.
+  // Images (/f/), the click counter (/p/) and checkout (/buy) keep working there; nothing else of the app does.
+  const site = siteFor(request.headers.get("host"));
+  if (site) {
+    const path = request.nextUrl.pathname;
+    if (path === "/") return NextResponse.rewrite(new URL(`/p/${site}${request.nextUrl.search}`, request.url));
+    if (!/^\/(p|f|buy|api\/pay|api\/webhooks)(\/|$)/.test(path) && !/^\/(robots\.txt|favicon\.ico)$/.test(path)) {
+      const home = request.nextUrl.clone(); home.pathname = "/";
+      return NextResponse.redirect(home, 308);
+    }
+  }
   let response = withPath(request);
   const url = supabaseUrl();
   const key = supabaseKey();

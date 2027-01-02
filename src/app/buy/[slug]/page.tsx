@@ -12,8 +12,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 /** December 13 (Michael): one checkout page per link, one price per page. Replaces his SamCart pages. */
-export default async function BuyPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ or?: string }> }) {
+export default async function BuyPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ or?: string; sp?: string }> }) {
   const link = await linkBySlug((await params).slug);
+  // January 1, 2027: the sales page version she came from ("blinking-method.A"), kept on her order
+  const spRaw = String((await searchParams).sp ?? "");
+  const sp = /^[a-z0-9-]{1,60}\.[A-Z]$/.test(spRaw) ? spRaw : null;
   // December 31 (Michael): /buy/<slug>?or=<other-slug> shows both prices on one page (e.g. monthly or 6 months up front).
   const orSlugs = String((await searchParams).or ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2);
   const others = (await Promise.all(orSlugs.map(linkBySlug))).filter((l): l is NonNullable<typeof l> => !!l && offerOpen(l) && l.id !== link?.id);
@@ -28,7 +31,7 @@ export default async function BuyPage({ params, searchParams }: { params: Promis
   }
   const test = (process.env.STRIPE_SECRET_KEY ?? "").includes("_test_") || (!!process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID && process.env.PAYPAL_LIVE !== "1");
   const page = link.page ?? null;
-  if (page && others.length === 0) return <OrderPage link={link} test={test} />;
+  if (page && others.length === 0) return <OrderPage link={link} test={test} sp={sp} />;
   return (
     <main className="mx-auto min-h-dvh max-w-lg px-4 pb-16 pt-8">
       {test && <p className="mb-4 rounded-lg bg-[#7c3aed] px-3 py-2 text-center text-[13px] text-white">Test mode: no real money is charged.</p>}
@@ -46,6 +49,7 @@ export default async function BuyPage({ params, searchParams }: { params: Promis
         }))}
         stripeKey={process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null}
         paypalId={process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID?.trim() || null}
+        sp={sp}
       />
       <p className="mt-10 text-center text-[12px] text-[#6a6a6a]">© {new Date().getFullYear()} Straight-Up Fitness, LLC · Payments are processed securely by Stripe and PayPal.</p>
     </main>
@@ -57,7 +61,7 @@ export default async function BuyPage({ params, searchParams }: { params: Promis
  * High Level): his words on top, the order box with the add-ons he picked, then more words underneath. "cream" is
  * the look of his Blinking Method sales page (cream, orange, Playfair Display).
  */
-async function OrderPage({ link, test }: { link: CheckoutLink; test: boolean }) {
+async function OrderPage({ link, test, sp }: { link: CheckoutLink; test: boolean; sp: string | null }) {
   const page = link.page!;
   const light = page.look === "cream";
   const bumps: Bump[] = link.kind === "once"
@@ -85,7 +89,7 @@ async function OrderPage({ link, test }: { link: CheckoutLink; test: boolean }) 
           <BuyForm light={light} slug={link.slug} monthly={link.kind === "monthly"} amountCents={link.amount_cents}
             payLabel={link.kind === "monthly" ? `Subscribe · ${dollars(link.amount_cents)} a month` : `Pay ${dollars(link.amount_cents)}`}
             stripeKey={process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null} paypalId={process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID?.trim() || null}
-            emailNote="Use the email you want for your app login." bumps={bumps} bumpsIntro={page.bumps_intro} button={page.button} under={page.under} />
+            emailNote="Use the email you want for your app login." bumps={bumps} bumpsIntro={page.bumps_intro} button={page.button} under={page.under} sp={sp} />
         </section>
         {page.bottom && <div className="mt-10"><PageText text={page.bottom} light={light} /></div>}
         <p className={`mt-12 text-center text-[12px] ${light ? "text-[#8a8275]" : "text-[#6a6a6a]"}`}>© {new Date().getFullYear()} Straight-Up Fitness, LLC · Payments are processed securely by Stripe and PayPal.</p>
