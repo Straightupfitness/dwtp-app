@@ -295,10 +295,21 @@ async function markPaid(order: CheckoutOrder, extra: { method: string | null; ph
 
   if (link) await recordSale({ ...o, client_id: clientId }, link as CheckoutLink, name, bumps).catch((e) => console.error("checkout: KPI/calendar record failed", safeError(e)));
   const what = link ? `${[link.name, ...bumps.map((b) => b.name)].join(" + ")} (${bumps.length ? dollars(o.amount_cents) : priceLine(link as CheckoutLink)})` : dollars(o.amount_cents);
+  // January 1, 2027 (Michael, used to SamCart's sale emails): every sale also comes by email, push or not.
+  const how = ({ card: "Card", paypal: "PayPal", affirm: "Affirm", klarna: "Klarna", afterpay_clearpay: "Afterpay", link: "Link", cashapp: "Cash App", amazon_pay: "Amazon Pay" } as Record<string, string>)[o.method ?? ""] ?? o.method ?? o.provider ?? "";
   await notify(await coachIds(), {
     title: `💳 New sale: ${dollars(o.amount_cents)}`,
     body: `${name} bought ${what}${isNew ? ". Her app account is ready." : "."}`,
     url: clientId ? `/coach/clients/${clientId}` : "/coach/training?offers=1",
+    dedupeKey: `sale:${o.id}`,
+    email: {
+      subject: `💳 New sale: ${dollars(o.amount_cents)} from ${name}`,
+      text: [
+        `${name} just bought ${what}.`,
+        [`Paid: ${dollars(o.amount_cents)}${how ? ` (${how})` : ""}`, `Email: ${o.email}`, o.phone ? `Phone: ${o.phone}` : null,
+          isNew ? "Her app account was just made and her welcome email is on its way." : "She already had an app account."].filter(Boolean).join("\n"),
+      ].join("\n\n"),
+    },
   }).catch(() => {});
   return { ...o, client_id: clientId, new_client: isNew };
 }
